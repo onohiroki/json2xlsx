@@ -521,3 +521,168 @@ puts replace_ext("dir\\a.json", ".xlsx")
 		t.Errorf("replace_ext output = %q, want %q", got, want)
 	}
 }
+
+func TestRunSourceReadJSONToCells(t *testing.T) {
+	dir := t.TempDir()
+	data := "\xEF\xBB\xBF" + `{"items":[{"name":"Alice","score":10},{"name":"Bob","score":20}]}`
+	writeTestFile(t, dir, "data.json", data)
+
+	src := `
+new_workbook
+sheet "S"
+set "A1", "Name"
+set "B1", "Score"
+data = read_json("data.json")
+data["items"].each_with_index do |item, i|
+  row = i + 2
+  set "A#{row}", item["name"]
+  set "B#{row}", item["score"]
+end
+to_csv
+`
+	var stdout, stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: &stdout, Stderr: &stderr, WorkDir: dir,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v\nstderr: %s", err, stderr.String())
+	}
+	want := "Name,Score\nAlice,10\nBob,20\n"
+	if got := stdout.String(); got != want {
+		t.Errorf("CSV = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceReadCSVHeaders(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "data.csv", `name,score,note
+Alice,10,"likes, comma"
+"Bob, Jr.",20,ok
+`)
+
+	src := `
+new_workbook
+sheet "S"
+set "A1", "Name"
+set "B1", "Score"
+set "C1", "Note"
+rows = read_csv("data.csv", headers: true)
+rows.each_with_index do |row, i|
+  r = i + 2
+  set "A#{r}", row["name"]
+  set "B#{r}", row["score"]
+  set "C#{r}", row["note"]
+end
+to_csv
+`
+	var stdout, stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: &stdout, Stderr: &stderr, WorkDir: dir,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v\nstderr: %s", err, stderr.String())
+	}
+	want := "Name,Score,Note\nAlice,10,\"likes, comma\"\n\"Bob, Jr.\",20,ok\n"
+	if got := stdout.String(); got != want {
+		t.Errorf("CSV = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceReadCSVArraysFromStdin(t *testing.T) {
+	src := `
+new_workbook
+sheet "S"
+rows = read_csv("-")
+rows.each_with_index do |row, i|
+  r = i + 1
+  set "A#{r}", row[0]
+  set "B#{r}", row[1]
+end
+to_csv
+`
+	var stdout, stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdin:  strings.NewReader("a,b\n1,2\n"),
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v\nstderr: %s", err, stderr.String())
+	}
+	if got, want := stdout.String(), "a,b\n1,2\n"; got != want {
+		t.Errorf("CSV = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceReadTextBOM(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "note.txt", "\xEF\xBB\xBFhello")
+	src := `puts read_text("note.txt")`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr, WorkDir: dir,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	if got := strings.TrimSpace(stderr.String()); got != "hello" {
+		t.Errorf("read_text = %q, want hello", got)
+	}
+}
+
+func TestRunSourceReadInvalidJSON(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "bad.json", `{"items":[`)
+	src := `read_json("bad.json")`
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: io.Discard, WorkDir: dir,
+	})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), "test_macro.rb:1") {
+		t.Errorf("error does not contain macro location: %v", err)
+	}
+}
+
+func TestRunSourceReadCSVInvalidSeparator(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "data.csv", "a,b\n1,2\n")
+	src := `read_csv("data.csv", col_sep: "::")`
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: io.Discard, WorkDir: dir,
+	})
+	if err == nil || !strings.Contains(err.Error(), "col_sep") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestRunSourceReadMissingFile(t *testing.T) {
+	src := `read_text("does-not-exist.txt")`
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: io.Discard,
+	})
+	if err == nil || !strings.Contains(err.Error(), "open does-not-exist.txt") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestReadAllLimited(t *testing.T) {
+	if _, err := readAllLimited(strings.NewReader("12345678901"), 10); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("error = %v", err)
+	}
+	if data, err := readAllLimited(strings.NewReader("1234567890"), 10); err != nil || string(data) != "1234567890" {
+		t.Fatalf("data = %q, err = %v", data, err)
+	}
+}
+
+func TestCSVValueRowLimit(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i <= maxCSVRows; i++ {
+		b.WriteString("x\n")
+	}
+	_, err := csvValue([]byte(b.String()), ",")
+	if err == nil || !strings.Contains(err.Error(), "too many rows") {
+		t.Fatalf("error = %v", err)
+	}
+}

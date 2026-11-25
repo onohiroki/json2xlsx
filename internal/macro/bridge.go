@@ -133,6 +133,13 @@ type loadOp struct {
 	TableJSON bool   `json:"table_json"`
 }
 
+type readOp struct {
+	opBase
+	Path   string `json:"path"`
+	Format string `json:"format"`
+	ColSep string `json:"col_sep"`
+}
+
 type newWorkbookOp struct {
 	opBase
 }
@@ -294,6 +301,16 @@ func (b *bridge) apply(_ context.Context, s *mrbvm.State, args []mrbvm.Value) (m
 		if err := b.load(op); err != nil {
 			return b.raise(s, err)
 		}
+	case "read":
+		var op readOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		value, err := b.read(op)
+		if err != nil {
+			return b.raise(s, err)
+		}
+		return value, nil
 	case "new_workbook":
 		var op newWorkbookOp
 		if err := decodeJSONStrict([]byte(raw), &op); err != nil {

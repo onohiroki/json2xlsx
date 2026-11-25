@@ -43,6 +43,40 @@ def self.load(path, data_json: false, table_json: false)
   $j2x_sheet = nil
 end
 
+def self.read_text(path)
+  __j2x_apply(JSON.generate({
+    "op" => "read",
+    "format" => "text",
+    "path" => path.to_s
+  }))
+end
+
+def self.read_json(path)
+  JSON.parse(read_text(path))
+end
+
+# Read CSV as an array of arrays. With headers: true, the first row is used as
+# keys and an array of hashes is returned. All fields are strings.
+def self.read_csv(path, headers: false, col_sep: ",")
+  rows = __j2x_apply(JSON.generate({
+    "op" => "read",
+    "format" => "csv",
+    "path" => path.to_s,
+    "col_sep" => col_sep.to_s
+  }))
+  return rows unless headers
+  return [] if rows.length < 2
+
+  keys = rows[0]
+  rows[1, rows.length - 1].map do |row|
+    h = {}
+    keys.each_with_index do |key, i|
+      h[key] = row[i]
+    end
+    h
+  end
+end
+
 def self.sheet(name)
   $j2x_sheet = name.to_s
   __j2x_apply(JSON.generate({
