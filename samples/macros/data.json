@@ -1,0 +1,7 @@
+{
+  "items": [
+    { "name": "Alice", "score": 10 },
+    { "name": "Bob", "score": 20 },
+    { "name": "Carol", "score": 30 }
+  ]
+}
