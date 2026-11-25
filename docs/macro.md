@@ -301,8 +301,32 @@ The execution time and instruction budget apply to the whole macro, so use
   on the Go side, so mruby does not need `File` / `IO`.
 - The mruby sandbox still denies `File` / `IO` / `Network` / `eval`. Macros can
   access files only through `load` and the output functions.
-- Macros can read and write any path the executing user can access. Do not run
-  untrusted macros.
+- File IO defaults to the **current directory and its descendants**.
+- `--allow-dir DIR` restricts IO to **only the specified directories**.
+  Add `--allow-dir .` if the current directory should remain available.
+  The flag is repeatable.
+
+```bash
+# current directory only
+json2xlsx macro script.rb
+
+# current directory and /tmp/data
+json2xlsx macro script.rb --allow-dir . --allow-dir /tmp/data
+
+# only /tmp/sandbox (the current directory is not allowed)
+json2xlsx macro script.rb --allow-dir /tmp/sandbox
+```
+
+- Relative paths are resolved against the current directory. Symlinks are
+  resolved to real paths, and escapes outside an allowed root are rejected.
+- Output paths are checked through their parent directory's real path.
+- Picture paths from loaded JSON (`pictures[].path`, `background.path`) and
+  image files written by `to_json(image_mode: :file)` are subject to the same
+  restrictions. When `to_json` writes to stdout with `image_mode: :file`, the
+  image base directory is the current directory, so that directory must be allowed.
+- stdin / stdout are always allowed. The macro file itself is not restricted by
+  `--allow-dir`.
+- Directories passed to `--allow-dir` must already exist.
 - The MCP server does not expose macros.
 
 ## Examples

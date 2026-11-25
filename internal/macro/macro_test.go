@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -683,6 +685,137 @@ func TestCSVValueRowLimit(t *testing.T) {
 	}
 	_, err := csvValue([]byte(b.String()), ",")
 	if err == nil || !strings.Contains(err.Error(), "too many rows") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestRunSourceAllowDirDefaultCwd(t *testing.T) {
+	dir := t.TempDir()
+	src := `
+new_workbook
+sheet "S"
+set "A1", "allowed"
+to_md "out.md"
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr, WorkDir: dir,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "out.md")); err != nil {
+		t.Fatalf("expected output under work dir: %v", err)
+	}
+
+	err = RunSource(context.Background(), "test_macro.rb", []byte(`
+new_workbook
+sheet "S"
+set "A1", "outside"
+to_md "../outside.md"
+`), nil, Options{Stdout: io.Discard, Stderr: io.Discard, WorkDir: dir})
+	if err == nil || !strings.Contains(err.Error(), "outside the allowed directories") {
+		t.Fatalf("error = %v, want path rejection", err)
+	}
+}
+
+func TestRunSourceAllowDirExplicitExcludesWorkDir(t *testing.T) {
+	workDir := t.TempDir()
+	otherDir := t.TempDir()
+	src := `
+new_workbook
+sheet "S"
+set "A1", "x"
+to_md "out.md"
+`
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: io.Discard,
+		WorkDir: workDir, AllowDirs: []string{otherDir},
+	})
+	if err == nil || !strings.Contains(err.Error(), "outside the allowed directories") {
+		t.Fatalf("error = %v, want work dir rejection", err)
+	}
+
+	if err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: io.Discard,
+		WorkDir: workDir, AllowDirs: []string{"."},
+	}); err != nil {
+		t.Fatalf("RunSource with --allow-dir .: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(workDir, "out.md")); err != nil {
+		t.Fatalf("expected output under work dir: %v", err)
+	}
+}
+
+func TestRunSourceAllowDirMultiple(t *testing.T) {
+	workDir := t.TempDir()
+	dataDir := t.TempDir()
+	dataFile := filepath.Join(dataDir, "data.txt")
+	if err := os.WriteFile(dataFile, []byte("from-data-dir"), 0o644); err != nil {
+		t.Fatalf("write data: %v", err)
+	}
+	src := `
+new_workbook
+sheet "S"
+set "A1", read_text(` + strconv.Quote(dataFile) + `)
+to_md "out.md"
+`
+	if err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: io.Discard,
+		WorkDir: workDir, AllowDirs: []string{workDir, dataDir},
+	}); err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+}
+
+func TestRunSourceAllowDirSymlinkEscape(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation is not generally available on Windows")
+	}
+	allowed := t.TempDir()
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secret, []byte("secret"), 0o644); err != nil {
+		t.Fatalf("write secret: %v", err)
+	}
+	if err := os.Symlink(secret, filepath.Join(allowed, "link.txt")); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+
+	src := `puts read_text("link.txt")`
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: io.Discard, WorkDir: allowed,
+	})
+	if err == nil || !strings.Contains(err.Error(), "outside the allowed directories") {
+		t.Fatalf("error = %v, want symlink escape rejection", err)
+	}
+}
+
+func TestRunSourceAllowDirRejectsPicturePath(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.png")
+	if err := os.WriteFile(secret, []byte("not really a png"), 0o644); err != nil {
+		t.Fatalf("write secret: %v", err)
+	}
+	input := `{"name":"S","cells":{"A1":{"t":"s","v":"x"}},"pictures":[{"cell":"A1","path":` + strconv.Quote(secret) + `}]}`
+	writeTestFile(t, dir, "input.json", input)
+
+	src := `load "input.json"`
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: io.Discard, WorkDir: dir,
+	})
+	if err == nil || !strings.Contains(err.Error(), "outside the allowed directories") {
+		t.Fatalf("error = %v, want picture path rejection", err)
+	}
+}
+
+func TestRunSourceAllowDirMissing(t *testing.T) {
+	err := RunSource(context.Background(), "test_macro.rb", []byte(`new_workbook`), nil, Options{
+		Stdout: io.Discard, Stderr: io.Discard,
+		AllowDirs: []string{"does-not-exist"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "allow-dir") {
 		t.Fatalf("error = %v", err)
 	}
 }

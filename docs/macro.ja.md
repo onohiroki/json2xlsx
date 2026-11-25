@@ -295,7 +295,28 @@ end
   ファイル IO は Go が行うため，mruby 側に `File` / `IO` は不要です．
 - mruby の sandbox ポリシーは `File` / `IO` / `Network` / `eval` などを拒否したままです．
   マクロがファイルにアクセスできるのは DSL の `load` / `to_*` 経由だけです．
-- マクロは実行ユーザーの権限で任意のパスを読み書きできます．信頼できないマクロは実行しないでください．
+- ファイル IO は既定で **カレントディレクトリとその配下** だけを許可します．
+- `--allow-dir DIR` を指定すると，**指定したディレクトリだけ**が許可されます．
+  cwd も使う場合は `--allow-dir .` を明示してください．複数指定できます．
+
+```bash
+# cwd 配下のみ
+json2xlsx macro script.rb
+
+# cwd と /tmp/data を許可
+json2xlsx macro script.rb --allow-dir . --allow-dir /tmp/data
+
+# /tmp/sandbox のみ許可（cwd は許可されない）
+json2xlsx macro script.rb --allow-dir /tmp/sandbox
+```
+
+- 相対パスは cwd 基準で解決します．symlink は実パスに解決し，許可ルート外への escape は拒否します．
+- 出力は親ディレクトリの実パスを検査します．
+- `load` した JSON の `pictures[].path` / `background.path` と，`to_json(image_mode: :file)` の
+  画像出力先も同じ制限の対象です．`to_json` を stdout に出しつつ `image_mode: :file` を使う場合，
+  画像の基準は cwd なので cwd を許可しておく必要があります．
+- stdin / stdout は常に許可します．マクロファイル自体は `--allow-dir` の対象外です．
+- `--allow-dir` のディレクトリは事前に存在している必要があります．
 - MCP サーバからマクロは実行できません．
 
 ## 例

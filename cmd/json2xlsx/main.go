@@ -74,7 +74,7 @@ Usage:
   json2xlsx info    [-i input.(json|xlsx)] [--sheet name] [--data-json|--table-json] [--json]
   json2xlsx eval    [-i input.(json|xlsx)] [--sheet name] [--cell A1] [--json] '<formula>'
   json2xlsx functions [--search X] [--category C] [--json]
-  json2xlsx macro  <macro.rb|macro.mrb> [--max-time DURATION] [--max-instructions N]
+  json2xlsx macro  <macro.rb|macro.mrb> [--allow-dir DIR]... [--max-time DURATION] [--max-instructions N]
   json2xlsx mcp      [--allow-dir DIR]... [--create-allow-dir] [--max-input-bytes N] [--max-output-bytes N]
   json2xlsx         [-i input.json] [-o output.xlsx] [--autofit]
 
@@ -103,7 +103,7 @@ Usage:
   --first-row-header   to-md で最初の行をテーブルヘッダとして扱う (A/B/C 列名 + 行番号を抑制)
   --compact / -c       to-md で列のパディングを抑制しコンパクトに表示する
   --grid               to-html で枠線未指定セルにグレーの細枠線を表示する
-  --allow-dir          mcp で読み書きを許可するディレクトリ (複数指定可，既定はカレントディレクトリ)
+  --allow-dir          mcp / macro で読み書きを許可するディレクトリ (複数指定可，既定はカレントディレクトリ)
   --create-allow-dir   mcp の起動時に存在しない --allow-dir を作成する
   --max-input-bytes    mcp の入力サイズ上限 (既定 33554432)
   --max-output-bytes   mcp の出力サイズ上限 (既定 134217728)
@@ -120,6 +120,7 @@ eval は組込みの数式エンジンで評価するため Excel 完全互換�
 macro は mruby で書かれたマクロ (.rb) またはバイトコード (.mrb) を実行する．
 マクロは空のブックから開始し，load で入力，to_xlsx / to_json / to_md / to_html / to_csv で出力する．
 マクロの puts は stderr，変換結果はパス省略時に stdout へ出力される．実行時間と命令数には上限がある．
+macro の --allow-dir は指定時にカレントディレクトリを含まない．cwd も許可するには --allow-dir . を追加する．
 --range は A1:F20 または単一セル A1 のみを受け付ける．範囲外はエラーになる．
 サブコマンドを省略した場合は to-xlsx として動作する．`)
 }
@@ -136,7 +137,7 @@ Usage:
   json2xlsx info    [-i input.(json|xlsx)] [--sheet name] [--data-json|--table-json] [--json]
   json2xlsx eval    [-i input.(json|xlsx)] [--sheet name] [--cell A1] [--json] '<formula>'
   json2xlsx functions [--search X] [--category C] [--json]
-  json2xlsx macro  <macro.rb|macro.mrb> [--max-time DURATION] [--max-instructions N]
+  json2xlsx macro  <macro.rb|macro.mrb> [--allow-dir DIR]... [--max-time DURATION] [--max-instructions N]
   json2xlsx mcp      [--allow-dir DIR]... [--create-allow-dir] [--max-input-bytes N] [--max-output-bytes N]
   json2xlsx         [-i input.json] [-o output.xlsx] [--autofit]
 
@@ -165,7 +166,7 @@ Options:
   --first-row-header   Treat first row as table header (suppress A/B/C and row numbers)
   --compact / -c       Suppress column alignment padding for compact tables (to-md only)
   --grid               Show light gray gridlines for empty cells in to-html
-  --allow-dir          Directory the mcp server may read and write (repeatable, default: cwd)
+  --allow-dir          Directory the mcp server or macro may read and write (repeatable, default: cwd)
   --create-allow-dir   Create missing --allow-dir directories at startup
   --max-input-bytes    mcp input size limit (default: 33554432)
   --max-output-bytes   mcp output size limit (default: 134217728)
@@ -186,6 +187,8 @@ A macro starts from an empty workbook, uses load for input, and
 to_xlsx / to_json / to_md / to_html / to_csv for output.
 Macro puts output goes to stderr; conversion output goes to stdout when no path is given.
 Macro execution is subject to instruction-count and wall-clock limits.
+When macro --allow-dir is specified, the current directory is not implicitly allowed;
+add --allow-dir . to allow it.
 --range accepts A1:F20 or a single cell A1 only; out-of-range is an error.`)
 }
 
@@ -580,6 +583,7 @@ func runMacro(args []string) {
 		"o":                true,
 		"max-time":         true,
 		"max-instructions": true,
+		"allow-dir":        true,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "macro: %v\n", err)
@@ -588,8 +592,10 @@ func runMacro(args []string) {
 
 	fs := flag.NewFlagSet("macro", flag.ExitOnError)
 	fs.Usage = usage
+	var allowDirs stringList
 	maxTime := macro.DefaultMaxTime
 	maxInstructions := macro.DefaultMaxInstructions
+	fs.Var(&allowDirs, "allow-dir", "directory the macro may read and write (repeatable, default: cwd)")
 	fs.DurationVar(&maxTime, "max-time", macro.DefaultMaxTime, "maximum macro wall-clock time")
 	fs.Uint64Var(&maxInstructions, "max-instructions", macro.DefaultMaxInstructions, "maximum macro VM instructions")
 	_ = fs.Parse(rest)
@@ -609,6 +615,7 @@ func runMacro(args []string) {
 	}
 
 	opts := macro.Options{
+		AllowDirs:       allowDirs,
 		MaxTime:         maxTime,
 		MaxInstructions: maxInstructions,
 	}

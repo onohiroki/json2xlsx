@@ -122,6 +122,8 @@ json2xlsx macro samples/macros/report.rb
 
 Omit an output path to write to stdout; pass a path to write a file. `puts` goes to stderr.
 For batch jobs, raise the limits with `--max-time` / `--max-instructions`.
+File IO defaults to the current directory; add `--allow-dir` for other directories
+(the current directory is not implicit when --allow-dir is specified).
 Use `read_json` / `read_csv` to read JSON / CSV as Ruby arrays and hashes and assign them to cells.
 A skill for AI agents writing macros is in [skills/json2xlsx-mruby-macro-writer/](skills/json2xlsx-mruby-macro-writer/).
 See [docs/macro.md](docs/macro.md) for the full DSL and file IO details.

@@ -41,6 +41,9 @@ func (b *bridge) load(op loadOp) error {
 	if err != nil {
 		return fmt.Errorf("load %s: %w", op.Path, err)
 	}
+	if err := b.validateWorkbookPaths(wb, baseDir); err != nil {
+		return fmt.Errorf("load %s: %w", op.Path, err)
+	}
 	if len(charts) > 0 {
 		if wb.Book == nil {
 			wb.Book = &json2xlsx.Book{}
@@ -49,6 +52,25 @@ func (b *bridge) load(op loadOp) error {
 	}
 	b.reset(wb)
 	b.sourceBaseDir = baseDir
+	return nil
+}
+
+func (b *bridge) validateWorkbookPaths(wb *json2xlsx.Workbook, baseDir string) error {
+	for _, sheet := range wb.Sheets {
+		for _, picture := range sheet.Pictures {
+			if picture.Path == "" {
+				continue
+			}
+			if err := b.policy.checkReferencedRead(baseDir, picture.Path); err != nil {
+				return fmt.Errorf("picture %s: %w", picture.Cell, err)
+			}
+		}
+		if sheet.Background != nil && sheet.Background.Path != "" {
+			if err := b.policy.checkReferencedRead(baseDir, sheet.Background.Path); err != nil {
+				return fmt.Errorf("background picture: %w", err)
+			}
+		}
+	}
 	return nil
 }
 
@@ -92,15 +114,15 @@ func (b *bridge) openDataFile(path string) (io.Reader, func(), string, error) {
 	if path == "-" {
 		return b.stdin, func() {}, b.baseDir(), nil
 	}
-	resolved, err := b.resolvePath(path)
+	real, err := b.policy.checkRead(path)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	f, err := os.Open(resolved)
+	f, err := os.Open(real)
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("open %s: %w", path, err)
 	}
-	return f, func() { _ = f.Close() }, filepath.Dir(resolved), nil
+	return f, func() { _ = f.Close() }, filepath.Dir(real), nil
 }
 
 func readAllLimited(r io.Reader, max int64) ([]byte, error) {
@@ -208,15 +230,20 @@ func (b *bridge) outputJSON(path string, opts outputOptions) error {
 	}
 
 	if path == "" || path == "-" {
+		if imageMode == json2xlsx.ImageModeFile {
+			if err := b.policy.checkDirAllowed(b.baseDir()); err != nil {
+				return fmt.Errorf("image output directory: %w", err)
+			}
+		}
 		toOpts.BaseDir = b.baseDir()
 		return json2xlsx.ToJSONWithOptions(bytes.NewReader(data), b.stdout, toOpts)
 	}
 
-	resolved, err := b.resolvePath(path)
+	target, err := b.policy.checkWrite(path)
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(resolved)
+	dir := filepath.Dir(target)
 	toOpts.BaseDir = dir
 
 	tmp, err := os.CreateTemp(dir, ".json2xlsx-macro-*")
@@ -251,7 +278,7 @@ func (b *bridge) outputJSON(path string, opts outputOptions) error {
 			return err
 		}
 	}
-	if err := renameFile(tmpName, resolved); err != nil {
+	if err := renameFile(tmpName, target); err != nil {
 		if stager != nil {
 			_ = stager.Rollback()
 		}
@@ -337,11 +364,11 @@ func (b *bridge) writeFile(path string, fn func(io.Writer) error) error {
 	if path == "" || path == "-" {
 		return fn(b.stdout)
 	}
-	resolved, err := b.resolvePath(path)
+	target, err := b.policy.checkWrite(path)
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(resolved)
+	dir := filepath.Dir(target)
 	tmp, err := os.CreateTemp(dir, ".json2xlsx-macro-*")
 	if err != nil {
 		return fmt.Errorf("create output %s: %w", path, err)
@@ -363,7 +390,7 @@ func (b *bridge) writeFile(path string, fn func(io.Writer) error) error {
 		_ = os.Remove(tmpName)
 		return fmt.Errorf("close output %s: %w", path, err)
 	}
-	if err := renameFile(tmpName, resolved); err != nil {
+	if err := renameFile(tmpName, target); err != nil {
 		_ = os.Remove(tmpName)
 		return fmt.Errorf("write output %s: %w", path, err)
 	}
@@ -384,17 +411,6 @@ func renameFile(from, to string) error {
 		}
 	}
 	return err
-}
-
-func (b *bridge) resolvePath(path string) (string, error) {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return "", fmt.Errorf("path is empty")
-	}
-	if filepath.IsAbs(path) {
-		return filepath.Clean(path), nil
-	}
-	return filepath.Join(b.baseDir(), path), nil
 }
 
 func (b *bridge) warn(msg string) {

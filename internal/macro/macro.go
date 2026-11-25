@@ -50,6 +50,10 @@ type Options struct {
 	// WorkDir is the base directory for relative load/output paths. Empty uses the
 	// current working directory.
 	WorkDir string
+	// AllowDirs restricts macro file IO to these directories. If empty, WorkDir
+	// (or the current directory) is allowed. When non-empty, WorkDir is not
+	// implicitly allowed; include "." to allow it.
+	AllowDirs []string
 	// MaxInstructions overrides DefaultMaxInstructions when non-zero.
 	MaxInstructions uint64
 	// MaxTime overrides DefaultMaxTime when positive.
@@ -122,7 +126,10 @@ func runSource(ctx context.Context, path string, src []byte, wb *json2xlsx.Workb
 	if err != nil {
 		return fmt.Errorf("macro prelude: %w", err)
 	}
-	state := newState(wb, opts)
+	state, err := newState(wb, opts)
+	if err != nil {
+		return err
+	}
 	if _, err := state.Run(ctx, prelude); err != nil {
 		return fmt.Errorf("macro prelude: %w", err)
 	}
@@ -134,7 +141,10 @@ func runBytecode(ctx context.Context, data []byte, wb *json2xlsx.Workbook, opts 
 	if err != nil {
 		return fmt.Errorf("macro prelude: %w", err)
 	}
-	state := newState(wb, opts)
+	state, err := newState(wb, opts)
+	if err != nil {
+		return err
+	}
 	if _, err := state.Run(ctx, prelude); err != nil {
 		return fmt.Errorf("macro prelude: %w", err)
 	}
@@ -172,11 +182,14 @@ func executeSource(ctx context.Context, state *mrbvm.State, path string, src []b
 	return err
 }
 
-func newState(wb *json2xlsx.Workbook, opts Options) *mrbvm.State {
+func newState(wb *json2xlsx.Workbook, opts Options) (*mrbvm.State, error) {
 	if wb == nil {
 		wb = &json2xlsx.Workbook{}
 	}
-	b := newBridge(wb, opts)
+	b, err := newBridge(wb, opts)
+	if err != nil {
+		return nil, err
+	}
 
 	maxInstructions := opts.MaxInstructions
 	if maxInstructions == 0 {
@@ -208,5 +221,5 @@ func newState(wb *json2xlsx.Workbook, opts Options) *mrbvm.State {
 	state.DefineFunction("__j2x_apply", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
 		return b.apply(ctx, s, args)
 	})
-	return state
+	return state, nil
 }

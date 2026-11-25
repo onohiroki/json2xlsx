@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -26,19 +27,38 @@ type bridge struct {
 	stdout        io.Writer
 	stderr        io.Writer
 	workDir       string
+	policy        *pathPolicy
 	sourceBaseDir string
 }
 
-func newBridge(wb *json2xlsx.Workbook, opts Options) *bridge {
+func newBridge(wb *json2xlsx.Workbook, opts Options) (*bridge, error) {
+	workDir := opts.WorkDir
+	if workDir == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return nil, fmt.Errorf("get working directory: %w", err)
+		}
+		workDir = cwd
+	}
+	absWorkDir, err := filepath.Abs(workDir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve work directory: %w", err)
+	}
+	policy, err := newPathPolicy(absWorkDir, opts.AllowDirs)
+	if err != nil {
+		return nil, err
+	}
+
 	b := &bridge{
 		stdin:   opts.stdin(),
 		stdout:  opts.stdout(),
 		stderr:  opts.stderr(),
-		workDir: opts.WorkDir,
+		workDir: absWorkDir,
+		policy:  policy,
 	}
 	b.reset(wb)
 	b.sourceBaseDir = b.baseDir()
-	return b
+	return b, nil
 }
 
 func (b *bridge) reset(wb *json2xlsx.Workbook) {
@@ -57,13 +77,7 @@ func (b *bridge) reset(wb *json2xlsx.Workbook) {
 }
 
 func (b *bridge) baseDir() string {
-	if b.workDir != "" {
-		return b.workDir
-	}
-	if cwd, err := os.Getwd(); err == nil {
-		return cwd
-	}
-	return "."
+	return b.workDir
 }
 
 // opBase carries the fields common to every operation. It is embedded in each

@@ -125,6 +125,7 @@ json2xlsx macro samples/macros/report.rb
 
 出力先はパス省略時に標準出力，パス指定時にファイルです．`puts` は標準エラー出力に出ます．
 バッチ処理では `--max-time` / `--max-instructions` で実行上限を変更できます．
+ファイル IO は既定でカレントディレクトリ配下のみ許可され，`--allow-dir` で追加できます（指定時は cwd も明示が必要）．
 `read_json` / `read_csv` を使うと，JSON / CSV を Ruby の配列・ハッシュとして読んでセルに代入できます．
 AI エージェントにマクロを書かせるためのスキルは [skills/json2xlsx-mruby-macro-writer/](skills/json2xlsx-mruby-macro-writer/) にあります．
 DSL とファイル IO の詳細は [docs/macro.ja.md](docs/macro.ja.md) を参照してください．

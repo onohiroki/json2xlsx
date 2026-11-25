@@ -25,6 +25,7 @@ For plain SheetJS JSON or high-level `tables` JSON, use the
 - Use `replace_ext` for file-name changes. Regexp-based `sub` / `gsub` is unreliable in the current mruby VM.
 - If a command runner is available, validate with `json2xlsx macro <file.rb>`. Do not use MCP `json2xlsx_validate` / `json2xlsx_preview` to validate macro source.
 - Macros are CLI-only. There is no MCP tool that executes them. If only MCP tools are available, write the `.rb` file and give the user the exact command.
+- File IO is restricted to the current directory by default. With `--allow-dir`, only the listed directories are allowed; add `--allow-dir .` to keep the current directory available.
 - Never claim that a macro ran or produced a file unless you actually ran it and checked the result.
 
 ## Workflow
@@ -178,6 +179,7 @@ Rules:
 
 - Omit `path` or pass `"-"` to write to stdout.
 - Pass a string to write a file. Existing files are overwritten.
+- File IO is restricted to the allowed directories. By default that is the current directory and its descendants. `--allow-dir DIR` (repeatable) switches to an allowlist; `--allow-dir .` must be added explicitly to keep the current directory.
 - `to_json` uses the book wrapper by default. Use `book: false` for the single-sheet shape.
 - `date_mode` is `:serial`, `:display`, or `:rfc3339`.
 - `image_mode` is `:base64` or `:file`.
@@ -324,6 +326,8 @@ The defaults are 3 seconds and 5,000,000 instructions for the whole macro.
 - Using Regexp `sub` / `gsub`; use `replace_ext` or string slicing.
 - Writing multiple outputs to stdout and expecting separate streams.
 - Processing many files without raising `--max-time` / `--max-instructions`.
+- Writing outside the current directory without `--allow-dir`.
+- Assuming `--allow-dir` keeps the current directory allowed.
 - Reusing the same output path in a batch loop.
 - Using MCP `json2xlsx_validate` / `json2xlsx_preview` on a macro file.
 
@@ -347,6 +351,7 @@ If a command runner is available:
 - Are CSV values converted to numbers where needed?
 - Is `compute: true` set when formula values are required?
 - Are output paths distinct in batch loops?
+- Are all file paths inside the allowed directories (`--allow-dir`)?
 - Are execution limits sufficient for batch work?
 - Does it avoid `-i` / `-o`, `File` / `IO`, and Regexp `sub`?
 

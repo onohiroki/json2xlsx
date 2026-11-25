@@ -793,7 +793,7 @@ to_xlsx %q
 	if err := os.WriteFile(macroPath, []byte(macro), 0o644); err != nil {
 		t.Fatalf("write macro: %v", err)
 	}
-	stdout, stderr, code := runCLI(t, "macro", macroPath)
+	stdout, stderr, code := runCLI(t, "macro", "--allow-dir", dir, macroPath)
 	if code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
 	}
@@ -862,7 +862,7 @@ to_xlsx %q, compute: true
 	if err := os.WriteFile(macroPath, []byte(macro), 0o644); err != nil {
 		t.Fatalf("write macro: %v", err)
 	}
-	_, stderr, code := runCLI(t, "macro", macroPath)
+	_, stderr, code := runCLI(t, "macro", "--allow-dir", dir, macroPath)
 	if code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
 	}
@@ -1008,5 +1008,39 @@ func TestCLI_Macro_InvalidLimits(t *testing.T) {
 		if !strings.Contains(stderr, "must be positive") {
 			t.Errorf("%v: stderr = %q", args, stderr)
 		}
+	}
+}
+
+func TestCLI_Macro_AllowDir(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(dir, "out.xlsx")
+	macroPath := filepath.Join(dir, "macro.rb")
+	macro := fmt.Sprintf(`
+new_workbook
+sheet "S"
+set "A1", "allowed"
+to_xlsx %q
+`, out)
+	if err := os.WriteFile(macroPath, []byte(macro), 0o644); err != nil {
+		t.Fatalf("write macro: %v", err)
+	}
+
+	_, stderr, code := runCLI(t, "macro", macroPath)
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1 (stderr: %s)", code, stderr)
+	}
+	if !strings.Contains(stderr, "outside the allowed directories") {
+		t.Errorf("stderr = %q, want path rejection", stderr)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatalf("output exists after rejected write: %v", err)
+	}
+
+	_, stderr, code = runCLI(t, "macro", "--allow-dir", dir, macroPath)
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	if _, err := os.Stat(out); err != nil {
+		t.Fatalf("expected output: %v", err)
 	}
 }

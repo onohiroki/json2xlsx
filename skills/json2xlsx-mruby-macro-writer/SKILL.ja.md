@@ -25,6 +25,7 @@ description: json2xlsx の macro コマンド用に，ワークブックの読�
 - ファイル名の拡張子変換には `replace_ext` を使う．現在の mruby VM では Regexp を使った `sub` / `gsub` が不安定．
 - コマンド実行環境があるなら `json2xlsx macro <file.rb>` で検証する．MCP の `json2xlsx_validate` / `json2xlsx_preview` はマクロの検証には使わない．
 - マクロは CLI 専用．MCP にマクロ実行ツールはない．MCP しか使えない場合は `.rb` を書き，実行コマンドをユーザーに示す．
+- ファイル IO は既定でカレントディレクトリ配下のみ．`--allow-dir` を指定すると指定ディレクトリだけが許可される．cwd も使うなら `--allow-dir .` を明示する．
 - 実際に実行して確認していないのに，マクロが動いた・ファイルができたと報告しない．
 
 ## ワークフロー
@@ -178,6 +179,7 @@ to_xlsx "data.xlsx"
 
 - `path` を省略するか `"-"` を指定すると stdout．
 - 文字列を指定するとファイル．既存ファイルは上書きされる．
+- ファイル IO は許可ディレクトリ内に限られる．既定はカレントディレクトリとその配下．`--allow-dir DIR`（複数可）を指定すると allowlist になり，cwd も使うには `--allow-dir .` を明示する．
 - `to_json` は既定で book ラッパー形式．単一シート形式にするには `book: false`．
 - `date_mode` は `:serial` / `:display` / `:rfc3339`．
 - `image_mode` は `:base64` / `:file`．
@@ -324,6 +326,8 @@ json2xlsx macro batch.rb --max-time 30s --max-instructions 20000000
 - Regexp の `sub` / `gsub` を使う．→ `replace_ext` か文字列スライス．
 - 複数の出力を stdout に出して，別ストリームになると思い込む．
 - 大量ファイルを処理するのに `--max-time` / `--max-instructions` を上げない．
+- `--allow-dir` なしでカレントディレクトリ外に書き込む．
+- `--allow-dir` を指定すれば cwd も自動許可されると誤解する．
 - バッチで同じ出力パスを繰り返す．
 - MCP の `json2xlsx_validate` / `json2xlsx_preview` をマクロに使う．
 
@@ -347,6 +351,7 @@ json2xlsx macro batch.rb --max-time 30s --max-instructions 20000000
 - CSV の数値を必要に応じて変換しているか？
 - 数式の値が必要なときに `compute: true` を付けているか？
 - バッチで出力パスが重複していないか？
+- ファイルパスが許可ディレクトリ（`--allow-dir`）内か？
 - バッチの実行上限は足りているか？
 - `-i` / `-o` / `File` / `IO` / Regexp `sub` を避けているか？
 
