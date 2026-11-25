@@ -67,6 +67,65 @@ load "-"                       # stdin
 new_workbook
 ```
 
+## Reading JSON and CSV
+
+`load` replaces the current workbook. In contrast, `read_text` / `read_json` /
+`read_csv` only return Ruby values and do not change the current workbook,
+selected sheet, or style IDs.
+
+| Function | Result |
+|----------|--------|
+| `read_text(path)` | File contents as a String |
+| `read_json(path)` | Hash / Array parsed by `JSON.parse` |
+| `read_csv(path, headers: false, col_sep: ",")` | Array of arrays, or an array of hashes with `headers: true` |
+
+- `path` is relative to the current working directory or absolute. Use `"-"` for stdin.
+- A leading UTF-8 BOM is removed.
+- JSON keys are strings. Numbers, booleans, nil, and nested arrays/hashes are supported.
+- CSV fields are always strings. Use `.to_i` / `.to_f` for numbers.
+- `headers: true` uses the first row as keys. Duplicate headers are last-wins; short rows yield nil and extra columns are ignored.
+- Use `col_sep: "\t"` for TSV.
+- A single read is limited to 16MB; CSV is limited to 100,000 rows. Stdin is consumed and cannot be read twice.
+
+### JSON example
+
+```ruby
+new_workbook
+sheet "Report"
+
+data = read_json("data.json")
+data["items"].each_with_index do |item, i|
+  row = i + 2
+  set "A#{row}", item["name"]
+  set "B#{row}", item["score"]
+end
+
+to_xlsx "report.xlsx"
+```
+
+### CSV example
+
+```ruby
+rows = read_csv("data.csv", headers: true)
+rows.each_with_index do |row, i|
+  r = i + 2
+  set "A#{r}", row["name"]
+  set "B#{r}", row["score"].to_i
+end
+```
+
+With `headers: false` (the default), rows are arrays:
+
+```ruby
+rows = read_csv("data.csv")
+body = rows[1, rows.length - 1]
+body.each_with_index do |row, i|
+  r = i + 2
+  set "A#{r}", row[0]
+  set "B#{r}", row[1].to_i
+end
+```
+
 ## Editing
 
 | Function | Description |

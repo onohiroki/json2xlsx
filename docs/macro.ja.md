@@ -64,6 +64,64 @@ load "-"                       # stdin
 new_workbook
 ```
 
+## データ読み込み（JSON / CSV）
+
+`load` がワークブックを置き換えるのに対し，`read_text` / `read_json` / `read_csv` は
+Ruby の値だけを返します．カレントワークブック・選択中のシート・スタイル ID は変更しません．
+
+| 関数 | 戻り値 |
+|------|--------|
+| `read_text(path)` | ファイル内容（String） |
+| `read_json(path)` | `JSON.parse` した Hash / Array |
+| `read_csv(path, headers: false, col_sep: ",")` | 配列の配列，または `headers: true` でハッシュの配列 |
+
+- `path` はカレントディレクトリ基準，または絶対パスです．`"-"` は stdin．
+- 先頭の UTF-8 BOM は除去します．
+- JSON のキーは文字列です．数値・真偽値・nil・ネストした配列/ハッシュに対応します．
+- CSV のフィールドはすべて文字列です．数値として使う場合は `.to_i` / `.to_f` を使います．
+- `headers: true` は 1 行目をキーにします．重複ヘッダーは後勝ち，短い行は nil，余分な列は無視します．
+- `col_sep: "\t"` で TSV も読めます．
+- 1 回の読み込みは 16MB，CSV は 10 万行までです．stdin は読み切りのため複数回は使えません．
+
+### JSON の例
+
+```ruby
+new_workbook
+sheet "Report"
+
+data = read_json("data.json")
+data["items"].each_with_index do |item, i|
+  row = i + 2
+  set "A#{row}", item["name"]
+  set "B#{row}", item["score"]
+end
+
+to_xlsx "report.xlsx"
+```
+
+### CSV の例
+
+```ruby
+rows = read_csv("data.csv", headers: true)
+rows.each_with_index do |row, i|
+  r = i + 2
+  set "A#{r}", row["name"]
+  set "B#{r}", row["score"].to_i
+end
+```
+
+`headers: false`（既定）では配列の配列になります．
+
+```ruby
+rows = read_csv("data.csv")
+body = rows[1, rows.length - 1]
+body.each_with_index do |row, i|
+  r = i + 2
+  set "A#{r}", row[0]
+  set "B#{r}", row[1].to_i
+end
+```
+
 ## 編集
 
 | 関数 | 説明 |

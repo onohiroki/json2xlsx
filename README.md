@@ -122,6 +122,7 @@ json2xlsx macro samples/macros/report.rb
 
 Omit an output path to write to stdout; pass a path to write a file. `puts` goes to stderr.
 For batch jobs, raise the limits with `--max-time` / `--max-instructions`.
+Use `read_json` / `read_csv` to read JSON / CSV as Ruby arrays and hashes and assign them to cells.
 See [docs/macro.md](docs/macro.md) for the full DSL and file IO details.
 
 ### Formula engine
