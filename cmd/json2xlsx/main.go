@@ -15,6 +15,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/onohiroki/json2xlsx/internal/json2xlsx"
+	"github.com/onohiroki/json2xlsx/internal/macro"
 	"github.com/onohiroki/json2xlsx/internal/mcpserver"
 )
 
@@ -73,6 +74,7 @@ Usage:
   json2xlsx info    [-i input.(json|xlsx)] [--sheet name] [--data-json|--table-json] [--json]
   json2xlsx eval    [-i input.(json|xlsx)] [--sheet name] [--cell A1] [--json] '<formula>'
   json2xlsx functions [--search X] [--category C] [--json]
+  json2xlsx macro  <macro.rb|macro.mrb> [--max-time DURATION] [--max-instructions N]
   json2xlsx mcp      [--allow-dir DIR]... [--create-allow-dir] [--max-input-bytes N] [--max-output-bytes N]
   json2xlsx         [-i input.json] [-o output.xlsx] [--autofit]
 
@@ -83,6 +85,8 @@ Usage:
   --table-json         入力を高レベルな table JSON (tables / header / rows) として扱う
   --compute            数式 (t=f) を評価し v を補完する
   --autofit            列幅を内容に合わせて自動調整し，改行セルに折り返しを設定する
+  --max-time           macro の最大実行時間 (既定 3s，例 30s / 2m，正の値のみ)
+  --max-instructions   macro の最大命令数 (既定 5000000，正の値のみ)
   --sheet              to-csv / info / eval で対象にするシート名
   --sheet-index        to-csv で入力 XLSX または JSON から抽出するシート番号 (1から開始)
   --range              to-md / to-html / to-csv で出力する矩形範囲 (例 A1:F20，単一セル A1)．範囲外はエラー
@@ -113,6 +117,9 @@ to-csv は JSON (SheetJS / 二次元配列 / csvtk / xlsx-cli) または XLSX �
 info は XLSX と JSON (SheetJS / データ JSON / table JSON) を受け付け，JSON の形式は未指定時に自動判定する (-i 省略時 stdin)．
 eval は XLSX と Workbook JSON を受け付ける (-i 省略時 stdin)．
 eval は組込みの数式エンジンで評価するため Excel 完全互換ではない (配列数式・3D 参照・外部ブック参照などは未対応)．
+macro は mruby で書かれたマクロ (.rb) またはバイトコード (.mrb) を実行する．
+マクロは空のブックから開始し，load で入力，to_xlsx / to_json / to_md / to_html / to_csv で出力する．
+マクロの puts は stderr，変換結果はパス省略時に stdout へ出力される．実行時間と命令数には上限がある．
 --range は A1:F20 または単一セル A1 のみを受け付ける．範囲外はエラーになる．
 サブコマンドを省略した場合は to-xlsx として動作する．`)
 }
@@ -129,6 +136,7 @@ Usage:
   json2xlsx info    [-i input.(json|xlsx)] [--sheet name] [--data-json|--table-json] [--json]
   json2xlsx eval    [-i input.(json|xlsx)] [--sheet name] [--cell A1] [--json] '<formula>'
   json2xlsx functions [--search X] [--category C] [--json]
+  json2xlsx macro  <macro.rb|macro.mrb> [--max-time DURATION] [--max-instructions N]
   json2xlsx mcp      [--allow-dir DIR]... [--create-allow-dir] [--max-input-bytes N] [--max-output-bytes N]
   json2xlsx         [-i input.json] [-o output.xlsx] [--autofit]
 
@@ -139,6 +147,8 @@ Options:
   --table-json         Treat input as high-level table JSON (tables / header / rows)
   --compute            Evaluate formulas (t=f) and fill cached values
   --autofit            Auto-adjust column widths and enable wrap text for cells with newlines
+  --max-time           Maximum macro wall-clock time (default 3s, e.g. 30s / 2m; must be positive)
+  --max-instructions   Maximum macro VM instructions (default 5000000; must be positive)
   --sheet              Sheet name for to-csv / info / eval
   --sheet-index        Sheet index for to-csv (1-based)
   --range              Rectangular range for to-md / to-html / to-csv (e.g. A1:F20 or single cell A1)
@@ -171,6 +181,11 @@ info accepts XLSX and JSON (SheetJS / data / table) and auto-detects the JSON fo
 eval accepts both XLSX and Workbook JSON (stdin when -i is omitted).
 eval uses the built-in formula engine, so it is not fully Excel-compatible
 (array formulas, 3D references, external workbook references, etc. are unsupported).
+macro runs an mruby macro (.rb) or bytecode (.mrb).
+A macro starts from an empty workbook, uses load for input, and
+to_xlsx / to_json / to_md / to_html / to_csv for output.
+Macro puts output goes to stderr; conversion output goes to stdout when no path is given.
+Macro execution is subject to instruction-count and wall-clock limits.
 --range accepts A1:F20 or a single cell A1 only; out-of-range is an error.`)
 }
 
@@ -179,7 +194,7 @@ func main() {
 	sub := "to-xlsx"
 	if len(args) > 0 {
 		switch args[0] {
-		case "to-json", "to-xlsx", "to-md", "to-html", "to-csv", "info", "eval", "functions", "mcp":
+		case "to-json", "to-xlsx", "to-md", "to-html", "to-csv", "info", "eval", "functions", "macro", "mcp":
 			sub = args[0]
 			args = args[1:]
 		case "-h", "--help", "help":
@@ -209,6 +224,8 @@ func main() {
 		runEval(args)
 	case "functions":
 		runFunctions(args)
+	case "macro":
+		runMacro(args)
 	case "mcp":
 		runMCP(args)
 	default:
@@ -554,6 +571,53 @@ func (s *stringList) Set(v string) error {
 	return nil
 }
 
+func runMacro(args []string) {
+	// -i / -o were removed in favor of load/to_* in the macro. List them as
+	// value-taking flags so flag.Parse can report them as unknown flags instead
+	// of treating their values as extra positional arguments.
+	macroPath, rest, err := extractPositionalArg(args, map[string]bool{
+		"i":                true,
+		"o":                true,
+		"max-time":         true,
+		"max-instructions": true,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "macro: %v\n", err)
+		os.Exit(2)
+	}
+
+	fs := flag.NewFlagSet("macro", flag.ExitOnError)
+	fs.Usage = usage
+	maxTime := macro.DefaultMaxTime
+	maxInstructions := macro.DefaultMaxInstructions
+	fs.DurationVar(&maxTime, "max-time", macro.DefaultMaxTime, "maximum macro wall-clock time")
+	fs.Uint64Var(&maxInstructions, "max-instructions", macro.DefaultMaxInstructions, "maximum macro VM instructions")
+	_ = fs.Parse(rest)
+
+	if macroPath == "" {
+		fmt.Fprintln(os.Stderr, "macro: macro file is required")
+		usage()
+		os.Exit(2)
+	}
+	if maxTime <= 0 {
+		fmt.Fprintln(os.Stderr, "macro: --max-time must be positive")
+		os.Exit(2)
+	}
+	if maxInstructions == 0 {
+		fmt.Fprintln(os.Stderr, "macro: --max-instructions must be positive")
+		os.Exit(2)
+	}
+
+	opts := macro.Options{
+		MaxTime:         maxTime,
+		MaxInstructions: maxInstructions,
+	}
+	if err := macro.RunFile(context.Background(), macroPath, opts); err != nil {
+		fmt.Fprintf(os.Stderr, "macro: %v\n", err)
+		os.Exit(1)
+	}
+}
+
 func runMCP(args []string) {
 	fs := flag.NewFlagSet("mcp", flag.ExitOnError)
 	fs.Usage = usage
@@ -793,8 +857,14 @@ func formatEvalValue(v any) string {
 // extractFormulaArg は eval の位置引数 (数式) を 1 つ抜き出し，
 // 残り (フラグ) を返す．数式はフラグの前後どちらにも置ける．
 func extractFormulaArg(args []string) (string, []string, error) {
-	valueFlags := map[string]bool{"i": true, "sheet": true, "cell": true}
-	var formula string
+	return extractPositionalArg(args, map[string]bool{"i": true, "sheet": true, "cell": true})
+}
+
+// extractPositionalArg は位置引数を 1 つ抜き出し，残り (フラグ) を返す．
+// フラグは位置引数の前後どちらにも置ける．valueFlags は値を取る
+// ロング/ショートオプション名 (ダッシュなし) を表す．
+func extractPositionalArg(args []string, valueFlags map[string]bool) (string, []string, error) {
+	var positional string
 	rest := []string{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -809,12 +879,12 @@ func extractFormulaArg(args []string) (string, []string, error) {
 			}
 			continue
 		}
-		if formula != "" {
+		if positional != "" {
 			return "", nil, fmt.Errorf("unexpected argument %q", a)
 		}
-		formula = a
+		positional = a
 	}
-	return formula, rest, nil
+	return positional, rest, nil
 }
 
 // stdinIsPiped は標準入力が端末ではなくパイプ/ファイルかを返す．

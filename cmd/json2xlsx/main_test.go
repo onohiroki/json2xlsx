@@ -776,3 +776,237 @@ func TestCLI_ToCSV_DataJSON_Range(t *testing.T) {
 		t.Errorf("stdout = %q, want \"a\"", stdout)
 	}
 }
+
+func TestCLI_Macro_CreatesWorkbook(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(dir, "out.xlsx")
+	macroPath := filepath.Join(dir, "macro.rb")
+	macro := fmt.Sprintf(`
+new_workbook
+sheet "Report"
+set "A1", "hello", bold: true, fill: "FF0000", align: :center
+merge "A1:B1"
+col_width "A", 20
+freeze_panes row: 1
+to_xlsx %q
+`, out)
+	if err := os.WriteFile(macroPath, []byte(macro), 0o644); err != nil {
+		t.Fatalf("write macro: %v", err)
+	}
+	stdout, stderr, code := runCLI(t, "macro", macroPath)
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want empty", stdout)
+	}
+
+	f, err := excelize.OpenFile(out)
+	if err != nil {
+		t.Fatalf("open output: %v", err)
+	}
+	defer f.Close()
+
+	if value, err := f.GetCellValue("Report", "A1"); err != nil || value != "hello" {
+		t.Errorf("A1 = %q, err=%v", value, err)
+	}
+	styleID, err := f.GetCellStyle("Report", "A1")
+	if err != nil {
+		t.Fatalf("GetCellStyle: %v", err)
+	}
+	style, err := f.GetStyle(styleID)
+	if err != nil {
+		t.Fatalf("GetStyle: %v", err)
+	}
+	if style.Font == nil || !style.Font.Bold {
+		t.Errorf("font = %+v, want bold", style.Font)
+	}
+	if len(style.Fill.Color) == 0 || style.Fill.Color[0] != "FF0000" {
+		t.Errorf("fill = %+v, want FF0000", style.Fill)
+	}
+	if style.Alignment == nil || style.Alignment.Horizontal != "center" {
+		t.Errorf("alignment = %+v, want center", style.Alignment)
+	}
+
+	merges, err := f.GetMergeCells("Report")
+	if err != nil {
+		t.Fatalf("GetMergeCells: %v", err)
+	}
+	if len(merges) != 1 || merges[0].GetStartAxis() != "A1" || merges[0].GetEndAxis() != "B1" {
+		t.Errorf("merges = %+v", merges)
+	}
+	if width, err := f.GetColWidth("Report", "A"); err != nil || width != 20 {
+		t.Errorf("col A width = %v, err=%v", width, err)
+	}
+	if panes, err := f.GetPanes("Report"); err != nil || panes.YSplit != 1 {
+		t.Errorf("panes = %+v, err=%v", panes, err)
+	}
+}
+
+func TestCLI_Macro_LoadAndCompute(t *testing.T) {
+	dir := t.TempDir()
+	inputPath := filepath.Join(dir, "input.json")
+	input := `{"name":"Data","cells":{"A1":{"t":"n","v":1},"A2":{"t":"n","v":2}}}`
+	if err := os.WriteFile(inputPath, []byte(input), 0o644); err != nil {
+		t.Fatalf("write input: %v", err)
+	}
+	out := filepath.Join(dir, "out.xlsx")
+	macroPath := filepath.Join(dir, "macro.rb")
+	macro := fmt.Sprintf(`
+load %q
+set "B1", 10
+formula "B2", "SUM(A1:A2)"
+formula "B3", "B1+B2"
+to_xlsx %q, compute: true
+`, inputPath, out)
+	if err := os.WriteFile(macroPath, []byte(macro), 0o644); err != nil {
+		t.Fatalf("write macro: %v", err)
+	}
+	_, stderr, code := runCLI(t, "macro", macroPath)
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+
+	f, err := excelize.OpenFile(out)
+	if err != nil {
+		t.Fatalf("open output: %v", err)
+	}
+	defer f.Close()
+
+	if value, _ := f.GetCellValue("Data", "A1"); value != "1" {
+		t.Errorf("A1 = %q, want 1", value)
+	}
+	if value, _ := f.GetCellValue("Data", "B1"); value != "10" {
+		t.Errorf("B1 = %q, want 10", value)
+	}
+	if value, _ := f.GetCellValue("Data", "B2"); value != "3" {
+		t.Errorf("B2 = %q, want 3", value)
+	}
+	if value, _ := f.GetCellValue("Data", "B3"); value != "13" {
+		t.Errorf("B3 = %q, want 13", value)
+	}
+}
+
+func TestCLI_Macro_RuntimeError(t *testing.T) {
+	dir := t.TempDir()
+	macroPath := filepath.Join(dir, "macro.rb")
+	if err := os.WriteFile(macroPath, []byte("sheet \"S\"\nset \"A0\", 1\n"), 0o644); err != nil {
+		t.Fatalf("write macro: %v", err)
+	}
+	_, stderr, code := runCLI(t, "macro", macroPath)
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1 (stderr: %s)", code, stderr)
+	}
+	if !strings.Contains(stderr, `invalid cell reference "A0"`) {
+		t.Errorf("stderr = %q", stderr)
+	}
+	if !strings.Contains(stderr, "macro.rb:2") {
+		t.Errorf("stderr does not contain macro location: %q", stderr)
+	}
+}
+
+func TestCLI_Macro_RequiresFile(t *testing.T) {
+	_, stderr, code := runCLI(t, "macro")
+	if code != 2 {
+		t.Fatalf("exit code = %d, want 2", code)
+	}
+	if !strings.Contains(stderr, "macro file is required") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestCLI_Macro_StdoutAndPuts(t *testing.T) {
+	dir := t.TempDir()
+	macroPath := filepath.Join(dir, "macro.rb")
+	macro := `
+new_workbook
+sheet "S"
+set "A1", 1
+puts "macro-ok"
+to_xlsx
+`
+	if err := os.WriteFile(macroPath, []byte(macro), 0o644); err != nil {
+		t.Fatalf("write macro: %v", err)
+	}
+	stdout, stderr, code := runCLI(t, "macro", macroPath)
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	if !strings.HasPrefix(stdout, "PK\x03\x04") {
+		t.Errorf("stdout does not look like XLSX: %q", stdout[:min(16, len(stdout))])
+	}
+	if !strings.Contains(stderr, "macro-ok") {
+		t.Errorf("stderr = %q, want macro-ok", stderr)
+	}
+}
+
+func TestCLI_Macro_MarkdownStdout(t *testing.T) {
+	dir := t.TempDir()
+	macroPath := filepath.Join(dir, "macro.rb")
+	macro := `
+new_workbook
+sheet "S"
+set "A1", "hello"
+to_md
+`
+	if err := os.WriteFile(macroPath, []byte(macro), 0o644); err != nil {
+		t.Fatalf("write macro: %v", err)
+	}
+	stdout, stderr, code := runCLI(t, "macro", macroPath)
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	if !strings.Contains(stdout, "hello") {
+		t.Errorf("stdout = %q, want hello", stdout)
+	}
+}
+
+func TestCLI_Macro_RejectsOldFlags(t *testing.T) {
+	dir := t.TempDir()
+	macroPath := filepath.Join(dir, "macro.rb")
+	if err := os.WriteFile(macroPath, []byte("new_workbook\n"), 0o644); err != nil {
+		t.Fatalf("write macro: %v", err)
+	}
+	_, stderr, code := runCLI(t, "macro", macroPath, "-i", filepath.Join(dir, "input.json"))
+	if code != 2 {
+		t.Fatalf("exit code = %d, want 2", code)
+	}
+	if !strings.Contains(stderr, "flag provided but not defined") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestCLI_Macro_MaxInstructions(t *testing.T) {
+	dir := t.TempDir()
+	macroPath := filepath.Join(dir, "macro.rb")
+	if err := os.WriteFile(macroPath, []byte("while true\nend\n"), 0o644); err != nil {
+		t.Fatalf("write macro: %v", err)
+	}
+	_, stderr, code := runCLI(t, "macro", "--max-instructions", "1000000", macroPath)
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1 (stderr: %s)", code, stderr)
+	}
+	if !strings.Contains(stderr, "instruction limit") {
+		t.Errorf("stderr = %q, want instruction limit", stderr)
+	}
+}
+
+func TestCLI_Macro_InvalidLimits(t *testing.T) {
+	dir := t.TempDir()
+	macroPath := filepath.Join(dir, "macro.rb")
+	if err := os.WriteFile(macroPath, []byte("new_workbook\n"), 0o644); err != nil {
+		t.Fatalf("write macro: %v", err)
+	}
+	for _, args := range [][]string{
+		{"macro", macroPath, "--max-time", "0"},
+		{"macro", macroPath, "--max-instructions", "0"},
+	} {
+		_, stderr, code := runCLI(t, args...)
+		if code != 2 {
+			t.Fatalf("%v: exit code = %d, want 2 (stderr: %s)", args, code, stderr)
+		}
+		if !strings.Contains(stderr, "must be positive") {
+			t.Errorf("%v: stderr = %q", args, stderr)
+		}
+	}
+}
