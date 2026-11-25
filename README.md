@@ -65,7 +65,7 @@ go build -o json2xlsx ./cmd/json2xlsx
 
 ## Usage
 
-`json2xlsx` is a single-binary CLI that converts between XLSX and JSON. Subcommands are `to-json` (XLSX → JSON), `to-xlsx` (JSON → XLSX), `to-md` (JSON / XLSX → Markdown table), `to-html` (JSON / XLSX → HTML `<table>`), `to-csv` (JSON / XLSX → CSV), `info` (summarize the input), `eval` (evaluate a single formula), `functions` (list supported functions), and `mcp` (local stdio MCP server). If the subcommand is omitted, it behaves as `to-xlsx` by default.
+`json2xlsx` is a single-binary CLI that converts between XLSX and JSON. Subcommands are `to-json` (XLSX → JSON), `to-xlsx` (JSON → XLSX), `to-md` (JSON / XLSX → Markdown table), `to-html` (JSON / XLSX → HTML `<table>`), `to-csv` (JSON / XLSX → CSV), `info` (summarize the input), `eval` (evaluate a single formula), `functions` (list supported functions), `macro` (run an mruby macro), and `mcp` (local stdio MCP server). If the subcommand is omitted, it behaves as `to-xlsx` by default.
 
 ### `to-json` — XLSX → JSON
 
@@ -108,6 +108,21 @@ Use `--compute` to evaluate formulas (`t: "f"`) that lack a cached value (`v`). 
 ```bash
 json2xlsx to-xlsx -i input.json -o output.xlsx --compute
 ```
+
+### `macro` — mruby macros
+
+Run an mruby macro (`.rb`) or RITE 04.00 bytecode (`.mrb`).
+A macro loads input with `load`, edits it with `set` / `formula`, and writes output with
+`to_xlsx` / `to_json` / `to_md` / `to_html` / `to_csv`. Input and output are specified
+inside the macro.
+
+```bash
+json2xlsx macro samples/macros/report.rb
+```
+
+Omit an output path to write to stdout; pass a path to write a file. `puts` goes to stderr.
+For batch jobs, raise the limits with `--max-time` / `--max-instructions`.
+See [docs/macro.md](docs/macro.md) for the full DSL and file IO details.
 
 ### Formula engine
 

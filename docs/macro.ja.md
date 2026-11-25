@@ -1,0 +1,326 @@
+# mruby マクロ
+
+`json2xlsx macro` は，mruby で書かれたマクロを実行する実験的なサブコマンドです．
+マクロは純 Go 実装の mruby コンパイラ [go-mrbc](https://github.com/onohiroki/go-mrbc) と
+仮想マシン [go-mrbvm](https://github.com/onohiroki/go-mrbvm) で実行されます．
+
+マクロは 1 つの「カレントワークブック」を操作します．`load` で入力を読み込み，
+`sheet` / `set` / `formula` などで編集し，`to_xlsx` / `to_json` / `to_md` / `to_html` / `to_csv`
+で出力します．入出力はすべてマクロ内で指定するため，CLI に `-i` / `-o` はありません．
+
+```bash
+json2xlsx macro report.rb
+```
+
+バッチ処理などで実行上限を広げたい場合は，次のオプションを使います．
+
+```bash
+json2xlsx macro batch.rb --max-time 30s --max-instructions 20000000
+```
+
+- `--max-time` は実行時間の上限（Go の duration 形式．既定 `3s`）
+- `--max-instructions` は VM 命令数の上限（既定 `5000000`）
+- どちらも正の値のみ指定できます．
+
+## 基本ワークフロー
+
+```ruby
+# 入力
+load "input.xlsx"
+
+# 編集
+sheet "Report"
+set "A1", "2026年 売上レポート", bold: true, size: 18
+formula "B8", "SUM(B3:B7)", num_fmt: "#,##0"
+
+# 出力
+to_xlsx "report.xlsx", compute: true
+to_md   "report.md", mode: :both, compute: true
+```
+
+マクロは空のワークブックから開始します．`new_workbook` でカレントを空に戻せます．
+
+## ロード
+
+| 関数 | 説明 |
+|------|------|
+| `load(path, data_json: false, table_json: false)` | ファイルを読み込み，カレントワークブックを置き換える |
+| `new_workbook` | カレントワークブックを空にする |
+
+- `path` はカレントディレクトリ基準の相対パス，または絶対パスです．
+- `path` に `"-"` を指定すると標準入力から読み込みます．
+- XLSX と JSON は先頭の magic byte で自動判定します．
+- JSON は SheetJS 形式 / データ JSON / table JSON を自動判定します．`data_json` / `table_json` で明示できます．
+- `load` はカレントワークブックを置き換えます．シート選択・スタイル ID・画像の基準ディレクトリもリセットされます．
+- XLSX のグラフは対応範囲内で保持されます．
+
+```ruby
+load "input.xlsx"
+load "input.json"
+load "data.json", data_json: true
+load "table.json", table_json: true
+load "-"                       # stdin
+
+new_workbook
+```
+
+## 編集
+
+| 関数 | 説明 |
+|------|------|
+| `sheet(name)` | シートを選択する．なければ作成する |
+| `set(ref, value, **opts)` | セルに値と書式を設定する |
+| `formula(ref, expr, **opts)` | セルに数式を設定する |
+| `style(range, **opts)` | 範囲に書式を適用する（既存書式はマージ） |
+| `border(range, style:, color:)` | 範囲に罫線を適用する |
+| `merge(range)` | セルを結合する |
+| `col_width(col, width)` | 列幅を設定する |
+| `row_height(row, height)` | 行の高さを設定する |
+| `freeze_panes(row:, col:)` | 固定ペインを設定する |
+| `value(ref)` | セルの値（キャッシュ値）を読み取る |
+| `replace_ext(path, ext)` | ファイル名の拡張子を置き換える（例: `replace_ext("a.json", ".xlsx")` → `"a.xlsx"`） |
+
+`set` / `formula` / `style` の書式オプション:
+
+| オプション | 例 | 説明 |
+|------------|----|------|
+| `bold` / `italic` | `bold: true` | フォントスタイル |
+| `size` | `size: 18` | フォントサイズ |
+| `font` | `font: "Arial"` | フォント名 |
+| `color` | `color: "FFFFFF"` | フォント色（RGB） |
+| `fill` | `fill: "1F4E78"` | 塗りつぶし色（RGB） |
+| `align` / `valign` | `align: :center` | 水平・垂直配置 |
+| `wrap` | `wrap: true` | 折り返し |
+| `num_fmt` | `num_fmt: "#,##0"` | 数値書式 |
+| `border` / `border_color` | `border: :thin` | 罫線スタイルと色 |
+
+未知の書式オプションはエラーになります（typo の検出のため）．
+
+## 出力
+
+出力関数の `path` を省略するか `"-"` を指定すると **標準出力** に書き出します．
+文字列を指定すると **ファイル** に書き出します．既存ファイルは上書きします．
+
+```ruby
+to_xlsx "report.xlsx"   # ファイル
+to_xlsx                 # 標準出力
+
+to_json "report.json"
+to_md   "report.md", mode: :both
+to_html "report.html", grid: true
+to_csv  "report.csv", sheet: "Report"
+```
+
+複数の形式を同時に出力できます．ファイル出力は一時ファイルに書いてから rename します．
+
+### `to_xlsx`
+
+```ruby
+to_xlsx(path = nil, compute: false, autofit: false)
+```
+
+- `compute`: 数式を評価してキャッシュ値を埋める
+- `autofit`: 列幅を内容に合わせて自動調整する
+
+### `to_json`
+
+```ruby
+to_json(path = nil, date_mode: :serial, book: true, compute: false,
+        image_mode: :base64, overwrite_images: false)
+```
+
+- `date_mode`: `:serial`（既定）/ `:display` / `:rfc3339`
+- `book`: `true` で `version` + `book` ラッパー形式，`false` で単一シート形式
+- `compute`: 数式を評価してから出力する
+- `image_mode`: `:base64`（既定）/ `:file`
+- `overwrite_images`: `image_mode: :file` で既存画像を上書きする
+
+`image_mode: :file` の画像は，出力先ファイルと同じディレクトリ（標準出力の場合はカレントディレクトリ）に書き出されます．
+
+### `to_md`
+
+```ruby
+to_md(path = nil, mode: :f, first_row_header: false, compact: false,
+      range: nil, compute: false)
+```
+
+- `mode`: `:f`（数式優先，既定）/ `:v`（値優先）/ `:both`
+- `first_row_header`: 最初の行をテーブルヘッダとして扱う
+- `compact`: 列のパディングを抑制する
+- `range`: `"A1:F20"` のような出力範囲
+- `compute`: 数式を評価してから出力する
+
+### `to_html`
+
+```ruby
+to_html(path = nil, mode: :v, grid: false, range: nil, compute: false)
+```
+
+- `mode`: `:f` / `:v`（既定）/ `:both`
+- `grid`: 枠線未指定セルにグレーの細枠線を表示する
+- `range`: 出力範囲
+- `compute`: 数式を評価してから出力する
+
+### `to_csv`
+
+```ruby
+to_csv(path = nil, sheet: nil, sheet_index: 0, range: nil, compute: false)
+```
+
+- `sheet`: シート名
+- `sheet_index`: 1 始まりのシート番号（`sheet` が優先）
+- `range`: 出力範囲
+- `compute`: 数式を評価してから出力する
+
+## 標準出力と標準エラー出力
+
+| 出力 | 行き先 |
+|------|--------|
+| `to_xlsx` / `to_json` / `to_md` / `to_html` / `to_csv`（パス省略） | 標準出力 |
+| `puts` / `print` / `STDOUT`（mruby 側） | 標準エラー出力 |
+| 変換時の警告 | 標準エラー出力 |
+
+`puts` は診断用として標準エラー出力に出ます．データ出力と混ざらないためです．
+
+```sh
+# 標準出力に Markdown を出す
+cat input.json | json2xlsx macro to_md.rb > output.md
+```
+
+```ruby
+# to_md.rb
+load "-"
+to_md
+```
+
+## CLI サブコマンドとの対応
+
+| CLI | マクロ |
+|-----|--------|
+| `to-xlsx -i a.json -o b.xlsx` | `load "a.json"` + `to_xlsx "b.xlsx"` |
+| `to-json -i a.xlsx -o b.json` | `load "a.xlsx"` + `to_json "b.json"` |
+| `to-md -i a.xlsx -o b.md --mode both` | `load "a.xlsx"` + `to_md "b.md", mode: :both` |
+| `to-html -i a.xlsx -o b.html --grid` | `load "a.xlsx"` + `to_html "b.html", grid: true` |
+| `to-csv -i a.xlsx -o b.csv --sheet Sales` | `load "a.xlsx"` + `to_csv "b.csv", sheet: "Sales"` |
+| `to-xlsx -i a.json -o b.xlsx --compute` | `load "a.json"` + `to_xlsx "b.xlsx", compute: true` |
+
+## バッチ処理
+
+`load` はカレントワークブックを置き換えるため，ループの中で複数ファイルを順に処理できます．
+`new_workbook` は，`load` せずに毎回空のブックから組み立てる場合に使います．
+
+```ruby
+%w[input1.json input2.json].each do |src|
+  load src
+  to_xlsx replace_ext(src, ".xlsx")
+end
+```
+
+入出力を明示的に対にすると，ファイル名の変換を避けられます．
+
+```ruby
+[
+  ["data/a.json", "out/a.xlsx"],
+  ["data/b.json", "out/b.xlsx"],
+].each do |src, dst|
+  load src
+  to_xlsx dst
+end
+```
+
+マクロ全体の実行時間・命令数には上限があるため，大量のファイルを処理するときは
+`--max-time` / `--max-instructions` を指定してください．
+
+## ファイル IO と sandbox
+
+- `load` と `to_*` は Go 側のホスト関数として実装されています．`os.Open` / `os.Create` などの
+  ファイル IO は Go が行うため，mruby 側に `File` / `IO` は不要です．
+- mruby の sandbox ポリシーは `File` / `IO` / `Network` / `eval` などを拒否したままです．
+  マクロがファイルにアクセスできるのは DSL の `load` / `to_*` 経由だけです．
+- マクロは実行ユーザーの権限で任意のパスを読み書きできます．信頼できないマクロは実行しないでください．
+- MCP サーバからマクロは実行できません．
+
+## 例
+
+### 新規作成
+
+```ruby
+new_workbook
+sheet "売上レポート"
+
+set "A1", "2026年 売上レポート",
+    bold: true, size: 18, color: "FFFFFF", fill: "1F4E78", align: :center
+merge "A1:E1"
+
+set "A2", "月", bold: true, fill: "D9E1F2"
+set "B2", "売上", bold: true, fill: "D9E1F2"
+
+set "A3", "1月"
+set "B3", 120_000, num_fmt: "#,##0"
+formula "B4", "SUM(B3:B3)", num_fmt: "#,##0"
+
+col_width "A", 10
+col_width "B", 16
+freeze_panes row: 2
+
+to_xlsx "report.xlsx", compute: true
+to_md   "report.md", mode: :both, compute: true
+```
+
+完全なデモは [`samples/macros/report.rb`](../samples/macros/report.rb) にあります．
+
+### 既存ファイルの変換
+
+```ruby
+load "input.xlsx"
+to_json "output.json"
+to_md   "output.md", mode: :both
+```
+
+[`samples/macros/convert.rb`](../samples/macros/convert.rb) も参照してください．
+
+### データ JSON から CSV
+
+```ruby
+load "data.json", data_json: true
+to_csv "data.csv"
+```
+
+## 埋め込み構成
+
+```text
+macro.rb
+  → go-mrbc (Prism → RITE 04.00)
+  → go-mrbvm (VM)
+       prelude.rb: set / load / to_md などの DSL を定義
+       __j2x_apply(json): Go 側のホスト関数
+  → カレントの json2xlsx.Workbook を更新
+  → to_xlsx は ConvertWorkbook，to_md / to_html / to_csv は Workbook 変換，
+    to_json はメモリ上の XLSX を経由して既存変換を再利用
+```
+
+- mruby のホスト関数にはキーワード引数が渡らないため，prelude が `**opts` を
+  `JSON.generate` で JSON に変換し，`__j2x_apply` 1 本にまとめて渡します．
+- `load` は XLSX / JSON を自動判定し，グラフも `Workbook` に再付与します．
+- `to_json` はカレントワークブックをメモリ上で XLSX にシリアライズし，
+  CLI と同じ変換関数に渡します．そのため日付・画像・スタイルの扱いが CLI と揃います．
+- `to_csv` は `ToCSVWorkbook` でワークブックから直接 CSV を生成します．
+- `.mrb` を指定した場合も DSL を使えるように，prelude は実行前にコンパイルされます．
+
+## 制限
+
+- mruby 4.0.0 のサブセットです．未対応構文はコンパイル時にファイル名・行番号付きで失敗します．
+- カレントワークブックは 1 つだけです．複数ブックの同時保持は未対応です．
+- `to_info`，`rows` / `sheet_names` などの範囲読み取り API は未対応です．
+- マクロ実行時点では数式は評価されません．各出力関数の `compute: true` で評価されます．
+- マクロが読み取れるセル値はスカラー（文字列・数値・真偽値・nil）です．
+- 1 回の `style` / `border` で適用できる範囲は 100,000 セルまでです．
+- `to_json` はメモリ上の XLSX を経由するため，JSON 入力の一部の表現
+  （画像パスなど）は正規化されます．
+- マクロは CLI 専用です．MCP サーバからは実行できません．
+
+## 依存関係
+
+`go-mrbc` と `go-mrbvm` はまだタグ付けされていないため，`go.mod` では
+`go-mrbc v0.0.0` を main の pseudo-version に差し替えています．
+タグが公開されたら通常のバージョン指定に置き換えてください．

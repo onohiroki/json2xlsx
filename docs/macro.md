@@ -1,0 +1,332 @@
+# mruby macros
+
+`json2xlsx macro` is an experimental subcommand that runs mruby scripts.
+Macros run on the pure-Go mruby compiler [go-mrbc](https://github.com/onohiroki/go-mrbc) and
+virtual machine [go-mrbvm](https://github.com/onohiroki/go-mrbvm).
+
+A macro operates on one "current workbook". Use `load` to read input, edit it with
+`sheet` / `set` / `formula`, and write output with `to_xlsx` / `to_json` / `to_md` /
+`to_html` / `to_csv`. Input and output are specified inside the macro, so the CLI has
+no `-i` / `-o` flags.
+
+```bash
+json2xlsx macro report.rb
+```
+
+For batch jobs, raise the execution limits with these options:
+
+```bash
+json2xlsx macro batch.rb --max-time 30s --max-instructions 20000000
+```
+
+- `--max-time` is the wall-clock limit (Go duration syntax; default `3s`)
+- `--max-instructions` is the VM instruction limit (default `5000000`)
+- Both must be positive.
+
+## Basic flow
+
+```ruby
+# input
+load "input.xlsx"
+
+# edit
+sheet "Report"
+set "A1", "2026 Sales Report", bold: true, size: 18
+formula "B8", "SUM(B3:B7)", num_fmt: "#,##0"
+
+# output
+to_xlsx "report.xlsx", compute: true
+to_md   "report.md", mode: :both, compute: true
+```
+
+A macro starts with an empty workbook. Use `new_workbook` to discard the current one.
+
+## Loading
+
+| Function | Description |
+|----------|-------------|
+| `load(path, data_json: false, table_json: false)` | Read a file and replace the current workbook |
+| `new_workbook` | Reset the current workbook to empty |
+
+- `path` is relative to the current working directory, or absolute.
+- `path` may be `"-"` to read from stdin.
+- XLSX vs JSON is detected by magic bytes.
+- JSON accepts SheetJS, data JSON, and table JSON with automatic detection.
+  Use `data_json` / `table_json` to force a format.
+- `load` replaces the current workbook and resets the selected sheet, style IDs,
+  and the image base directory.
+- XLSX charts are preserved within the supported range.
+
+```ruby
+load "input.xlsx"
+load "input.json"
+load "data.json", data_json: true
+load "table.json", table_json: true
+load "-"                       # stdin
+
+new_workbook
+```
+
+## Editing
+
+| Function | Description |
+|----------|-------------|
+| `sheet(name)` | Select a sheet, creating it if needed |
+| `set(ref, value, **opts)` | Set a cell value and formatting |
+| `formula(ref, expr, **opts)` | Set a cell formula |
+| `style(range, **opts)` | Apply formatting to a range (merges with existing styles) |
+| `border(range, style:, color:)` | Apply borders to a range |
+| `merge(range)` | Merge cells |
+| `col_width(col, width)` | Set a column width |
+| `row_height(row, height)` | Set a row height |
+| `freeze_panes(row:, col:)` | Freeze panes |
+| `value(ref)` | Read a cell value (cached value) |
+| `replace_ext(path, ext)` | Replace the file extension (e.g. `replace_ext("a.json", ".xlsx")` → `"a.xlsx"`) |
+
+Formatting options for `set` / `formula` / `style`:
+
+| Option | Example | Description |
+|--------|---------|-------------|
+| `bold` / `italic` | `bold: true` | Font style |
+| `size` | `size: 18` | Font size |
+| `font` | `font: "Arial"` | Font family |
+| `color` | `color: "FFFFFF"` | Font color (RGB) |
+| `fill` | `fill: "1F4E78"` | Fill color (RGB) |
+| `align` / `valign` | `align: :center` | Horizontal/vertical alignment |
+| `wrap` | `wrap: true` | Text wrapping |
+| `num_fmt` | `num_fmt: "#,##0"` | Number format |
+| `border` / `border_color` | `border: :thin` | Border style and color |
+
+Unknown formatting options are rejected to catch typos.
+
+## Output
+
+Omit the `path` argument or pass `"-"` to write to **stdout**. Pass a string to
+write a **file**. Existing files are overwritten.
+
+```ruby
+to_xlsx "report.xlsx"   # file
+to_xlsx                 # stdout
+
+to_json "report.json"
+to_md   "report.md", mode: :both
+to_html "report.html", grid: true
+to_csv  "report.csv", sheet: "Report"
+```
+
+You can write multiple formats in one macro. File output is written to a
+temporary file and renamed into place.
+
+### `to_xlsx`
+
+```ruby
+to_xlsx(path = nil, compute: false, autofit: false)
+```
+
+- `compute`: evaluate formulas and fill cached values
+- `autofit`: auto-fit column widths to their contents
+
+### `to_json`
+
+```ruby
+to_json(path = nil, date_mode: :serial, book: true, compute: false,
+        image_mode: :base64, overwrite_images: false)
+```
+
+- `date_mode`: `:serial` (default), `:display`, or `:rfc3339`
+- `book`: `true` for the `version` + `book` wrapper, `false` for the single-sheet shape
+- `compute`: evaluate formulas before writing
+- `image_mode`: `:base64` (default) or `:file`
+- `overwrite_images`: overwrite existing images with `image_mode: :file`
+
+With `image_mode: :file`, images are written next to the output file (or the
+current directory when writing to stdout).
+
+### `to_md`
+
+```ruby
+to_md(path = nil, mode: :f, first_row_header: false, compact: false,
+      range: nil, compute: false)
+```
+
+- `mode`: `:f` (formula first, default), `:v` (value first), or `:both`
+- `first_row_header`: treat the first row as a table header
+- `compact`: suppress column padding
+- `range`: output range such as `"A1:F20"`
+- `compute`: evaluate formulas before writing
+
+### `to_html`
+
+```ruby
+to_html(path = nil, mode: :v, grid: false, range: nil, compute: false)
+```
+
+- `mode`: `:f`, `:v` (default), or `:both`
+- `grid`: show thin gray borders on cells without explicit borders
+- `range`: output range
+- `compute`: evaluate formulas before writing
+
+### `to_csv`
+
+```ruby
+to_csv(path = nil, sheet: nil, sheet_index: 0, range: nil, compute: false)
+```
+
+- `sheet`: sheet name
+- `sheet_index`: 1-based sheet index (`sheet` takes precedence)
+- `range`: output range
+- `compute`: evaluate formulas before writing
+
+## stdout and stderr
+
+| Output | Destination |
+|--------|-------------|
+| `to_xlsx` / `to_json` / `to_md` / `to_html` / `to_csv` without a path | stdout |
+| `puts` / `print` / `STDOUT` in mruby | stderr |
+| conversion warnings | stderr |
+
+`puts` is diagnostic output so that it does not corrupt data written to stdout.
+
+```sh
+# write Markdown to stdout
+cat input.json | json2xlsx macro to_md.rb > output.md
+```
+
+```ruby
+# to_md.rb
+load "-"
+to_md
+```
+
+## CLI equivalence
+
+| CLI | Macro |
+|-----|-------|
+| `to-xlsx -i a.json -o b.xlsx` | `load "a.json"` + `to_xlsx "b.xlsx"` |
+| `to-json -i a.xlsx -o b.json` | `load "a.xlsx"` + `to_json "b.json"` |
+| `to-md -i a.xlsx -o b.md --mode both` | `load "a.xlsx"` + `to_md "b.md", mode: :both` |
+| `to-html -i a.xlsx -o b.html --grid` | `load "a.xlsx"` + `to_html "b.html", grid: true` |
+| `to-csv -i a.xlsx -o b.csv --sheet Sales` | `load "a.xlsx"` + `to_csv "b.csv", sheet: "Sales"` |
+| `to-xlsx -i a.json -o b.xlsx --compute` | `load "a.json"` + `to_xlsx "b.xlsx", compute: true` |
+
+## Batch processing
+
+`load` replaces the current workbook, so a loop can process multiple files one after another.
+Use `new_workbook` when you build each workbook from scratch instead of loading a file.
+
+```ruby
+%w[input1.json input2.json].each do |src|
+  load src
+  to_xlsx replace_ext(src, ".xlsx")
+end
+```
+
+Explicit input/output pairs avoid filename manipulation entirely:
+
+```ruby
+[
+  ["data/a.json", "out/a.xlsx"],
+  ["data/b.json", "out/b.xlsx"],
+].each do |src, dst|
+  load src
+  to_xlsx dst
+end
+```
+
+The execution time and instruction budget apply to the whole macro, so use
+`--max-time` / `--max-instructions` when processing many files.
+
+## File IO and sandbox
+
+- `load` and `to_*` are Go host functions. File IO uses `os.Open` / `os.Create`
+  on the Go side, so mruby does not need `File` / `IO`.
+- The mruby sandbox still denies `File` / `IO` / `Network` / `eval`. Macros can
+  access files only through `load` and the output functions.
+- Macros can read and write any path the executing user can access. Do not run
+  untrusted macros.
+- The MCP server does not expose macros.
+
+## Examples
+
+### Create a workbook
+
+```ruby
+new_workbook
+sheet "Sales"
+
+set "A1", "2026 Sales Report",
+    bold: true, size: 18, color: "FFFFFF", fill: "1F4E78", align: :center
+merge "A1:E1"
+
+set "A2", "Month", bold: true, fill: "D9E1F2"
+set "B2", "Sales", bold: true, fill: "D9E1F2"
+
+set "A3", "Jan"
+set "B3", 120_000, num_fmt: "#,##0"
+formula "B4", "SUM(B3:B3)", num_fmt: "#,##0"
+
+col_width "A", 10
+col_width "B", 16
+freeze_panes row: 2
+
+to_xlsx "report.xlsx", compute: true
+to_md   "report.md", mode: :both, compute: true
+```
+
+The full demo lives in [`samples/macros/report.rb`](../samples/macros/report.rb).
+
+### Convert an existing file
+
+```ruby
+load "input.xlsx"
+to_json "output.json"
+to_md   "output.md", mode: :both
+```
+
+See also [`samples/macros/convert.rb`](../samples/macros/convert.rb).
+
+### Data JSON to CSV
+
+```ruby
+load "data.json", data_json: true
+to_csv "data.csv"
+```
+
+## Embedding
+
+```text
+macro.rb
+  → go-mrbc (Prism → RITE 04.00)
+  → go-mrbvm (VM)
+       prelude.rb: defines set / load / to_md and friends
+       __j2x_apply(json): host function
+  → update the current json2xlsx.Workbook
+  → to_xlsx uses ConvertWorkbook; to_md / to_html / to_csv use Workbook converters;
+    to_json serializes to in-memory XLSX and reuses the CLI converter
+```
+
+- Host functions do not receive Ruby keyword arguments, so the prelude serializes
+  `**opts` with `JSON.generate` and sends a single JSON operation to `__j2x_apply`.
+- `load` detects XLSX vs JSON and reattaches charts to the workbook.
+- `to_json` serializes the current workbook to an in-memory XLSX and calls the
+  same converter as the CLI, keeping date, image, and style handling consistent.
+- `to_csv` uses `ToCSVWorkbook` to generate CSV directly from the workbook.
+- The prelude is compiled before the macro, so `.mrb` macros can use the DSL too.
+
+## Limitations
+
+- Only the mruby 4.0.0 subset is supported. Unsupported syntax fails at compile time
+  with file name, line, and column.
+- There is exactly one current workbook. Multiple workbooks are not supported.
+- `to_info` and range-reading APIs such as `rows` / `sheet_names` are not implemented.
+- Formulas are not evaluated during the macro run; use `compute: true` on output.
+- Cell values read by a macro are scalars (string, number, boolean, or nil).
+- A single `style` / `border` call can cover at most 100,000 cells.
+- `to_json` goes through an in-memory XLSX, so some JSON-only representations
+  (such as image paths) are normalized.
+- Macros are CLI-only and are not exposed through the MCP server.
+
+## Dependencies
+
+`go-mrbc` and `go-mrbvm` are not tagged yet. `go.mod` therefore replaces
+`go-mrbc v0.0.0` with a pseudo-version from main. Switch to normal versions once tags are available.

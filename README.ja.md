@@ -65,7 +65,7 @@ go build -o json2xlsx ./cmd/json2xlsx
 
 ## 使い方
 
-`json2xlsx` は単一バイナリの CLI で，XLSX と JSON を相互変換します．サブコマンドは `to-json` (XLSX → JSON)，`to-xlsx` (JSON → XLSX)，`to-md` (JSON / XLSX → Markdown テーブル)，`to-html` (JSON / XLSX → HTML `<table>`)，`to-csv` (JSON / XLSX → CSV)，`info` (入力のサマリ)，`eval` (数式の単体評価)，`functions` (対応関数一覧)，`mcp` (ローカル stdio MCP サーバ) の 9 種類で，**サブコマンドを省略した場合は `to-xlsx` として動作**します．
+`json2xlsx` は単一バイナリの CLI で，XLSX と JSON を相互変換します．サブコマンドは `to-json` (XLSX → JSON)，`to-xlsx` (JSON → XLSX)，`to-md` (JSON / XLSX → Markdown テーブル)，`to-html` (JSON / XLSX → HTML `<table>`)，`to-csv` (JSON / XLSX → CSV)，`info` (入力のサマリ)，`eval` (数式の単体評価)，`functions` (対応関数一覧)，`macro` (mruby マクロの実行)，`mcp` (ローカル stdio MCP サーバ) の 10 種類で，**サブコマンドを省略した場合は `to-xlsx` として動作**します．
 
 ### `to-json` — XLSX → JSON
 
@@ -112,6 +112,20 @@ json2xlsx to-xlsx -i table.json -o output.xlsx --table-json
 ```bash
 json2xlsx to-xlsx -i input.json -o output.xlsx --compute
 ```
+
+### `macro` — mruby マクロ
+
+mruby で書かれたマクロ (`.rb`) または RITE 04.00 バイトコード (`.mrb`) を実行します．
+マクロはカレントワークブックに対して `load` で入力，`set` / `formula` などで編集，
+`to_xlsx` / `to_json` / `to_md` / `to_html` / `to_csv` で出力します．入出力はマクロ内で指定します．
+
+```bash
+json2xlsx macro samples/macros/report.rb
+```
+
+出力先はパス省略時に標準出力，パス指定時にファイルです．`puts` は標準エラー出力に出ます．
+バッチ処理では `--max-time` / `--max-instructions` で実行上限を変更できます．
+DSL とファイル IO の詳細は [docs/macro.ja.md](docs/macro.ja.md) を参照してください．
 
 ### 数式エンジン
 
