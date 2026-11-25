@@ -1,0 +1,359 @@
+---
+name: json2xlsx-mruby-macro-writer
+description: Write complete mruby macros for the json2xlsx macro command: load workbooks, read JSON/CSV as Ruby data, format cells, and output XLSX, JSON, Markdown, HTML, or CSV.
+---
+
+# json2xlsx-mruby-macro-writer
+
+Use this skill when the user asks for:
+
+- an mruby macro that creates or edits an XLSX workbook,
+- a JSON or CSV to XLSX transformation,
+- conversion of an existing workbook to XLSX, JSON, Markdown, HTML, or CSV,
+- batch conversion of multiple files.
+
+For plain SheetJS JSON or high-level `tables` JSON, use the
+`sheetjs-json-writer` or `table-json-writer` skill instead.
+
+## Absolute rules
+
+- Deliver one complete, runnable `.rb` macro. Do not split it into fragments, and do not omit the output call.
+- `json2xlsx macro` has no `-i` / `-o`. The macro must read and write files itself.
+- Use only the DSL described here. Do not use `File`, `IO`, network access, `eval`, Ruby `load`/`require`, or gems.
+- `puts` / `print` / `STDOUT` in the macro are diagnostic and go to stderr. Workbook output goes to stdout or a file through `to_*`.
+- If formulas need cached values, pass `compute: true` to the relevant `to_*` call.
+- Use `replace_ext` for file-name changes. Regexp-based `sub` / `gsub` is unreliable in the current mruby VM.
+- If a command runner is available, validate with `json2xlsx macro <file.rb>`. Do not use MCP `json2xlsx_validate` / `json2xlsx_preview` to validate macro source.
+- Macros are CLI-only. There is no MCP tool that executes them. If only MCP tools are available, write the `.rb` file and give the user the exact command.
+- Never claim that a macro ran or produced a file unless you actually ran it and checked the result.
+
+## Workflow
+
+1. Decide the input:
+   - new workbook: `new_workbook`
+   - existing workbook: `load`
+   - data for extraction: `read_json` / `read_csv` / `read_text`
+2. Write the workbook with `sheet`, `set`, `formula`, `style`, `border`, `merge`, `col_width`, `row_height`, and `freeze_panes`.
+3. Add at least one output call: `to_xlsx`, `to_json`, `to_md`, `to_html`, or `to_csv`.
+4. If possible, run the macro and inspect the generated files.
+5. Run the checklist at the end.
+
+## Canonical skeletons
+
+### New workbook
+
+```ruby
+new_workbook
+sheet "Report"
+set "A1", "Title", bold: true, size: 16
+formula "B2", "SUM(B3:B5)", num_fmt: "#,##0"
+to_xlsx "report.xlsx", compute: true
+```
+
+### Existing workbook
+
+```ruby
+load "input.xlsx"
+sheet "Report"
+set "A1", "Updated"
+to_xlsx "output.xlsx"
+```
+
+### JSON data
+
+```ruby
+new_workbook
+sheet "Data"
+
+data = read_json("data.json")
+data["items"].each_with_index do |item, i|
+  row = i + 2
+  set "A#{row}", item["name"]
+  set "B#{row}", item["score"]
+end
+
+to_xlsx "data.xlsx"
+```
+
+### CSV data
+
+```ruby
+new_workbook
+sheet "Data"
+
+rows = read_csv("data.csv", headers: true)
+rows.each_with_index do |row, i|
+  r = i + 2
+  set "A#{r}", row["name"]
+  set "B#{r}", row["score"].to_i
+end
+
+to_xlsx "data.xlsx"
+```
+
+## DSL reference
+
+### Workbook loading
+
+| Function | Description |
+|---|---|
+| `new_workbook` | Reset the current workbook to empty |
+| `load(path, data_json: false, table_json: false)` | Read XLSX or workbook JSON and replace the current workbook |
+
+- `load` auto-detects XLSX vs JSON. JSON accepts SheetJS, data JSON, and table JSON.
+- `load` replaces the current workbook and resets the selected sheet, style IDs, and image base directory.
+- `load "-"` reads stdin.
+- `load` is for workbooks. For arbitrary JSON data, use `read_json`.
+- `new_workbook` before `load` is unnecessary.
+
+### Data readers
+
+These return Ruby values and do not change the current workbook, selected sheet, or style IDs.
+
+| Function | Result |
+|---|---|
+| `read_text(path)` | File contents as a String |
+| `read_json(path)` | Hash / Array parsed with `JSON.parse` |
+| `read_csv(path, headers: false, col_sep: ",")` | Array of arrays, or an array of hashes with `headers: true` |
+
+- JSON keys are strings: use `data["items"]`, not `data.items`.
+- Use the actual structure of the provided JSON. Do not assume that an `items` key exists.
+- JSON values keep their types: numbers, strings, booleans, nil, nested arrays, and nested hashes.
+- CSV fields are always strings. Use `.to_i` / `.to_f` before writing numbers.
+- `headers: true` uses the first row as hash keys. Duplicate headers are last-wins; short rows yield `nil`; extra columns are ignored.
+- Use `col_sep: "\t"` for TSV.
+- `path` may be `"-"` for stdin. Stdin is consumed and cannot be read twice.
+- A leading UTF-8 BOM is removed.
+- A single read is limited to 16MB; CSV is limited to 100,000 rows.
+
+### Editing
+
+| Function | Description |
+|---|---|
+| `sheet(name)` | Select a sheet, creating it if needed |
+| `set(ref, value, **opts)` | Set a cell value and formatting |
+| `formula(ref, expr, **opts)` | Set a cell formula |
+| `style(range, **opts)` | Apply formatting to a range, merging with existing styles |
+| `border(range, style:, color:)` | Apply borders to a range |
+| `merge(range)` | Merge cells |
+| `col_width(col, width)` | Set a column width |
+| `row_height(row, height)` | Set a row height |
+| `freeze_panes(row:, col:)` | Freeze panes |
+| `value(ref)` | Read a cell's cached value |
+| `replace_ext(path, ext)` | Replace the last file extension |
+
+Formatting options for `set` / `formula` / `style`:
+
+| Option | Example | Description |
+|---|---|---|
+| `bold` / `italic` | `bold: true` | Font style |
+| `size` | `size: 18` | Font size |
+| `font` | `font: "Arial"` | Font family |
+| `color` | `color: "FFFFFF"` | Font color |
+| `fill` | `fill: "1F4E78"` | Fill color |
+| `align` / `valign` | `align: :center` | Horizontal / vertical alignment |
+| `wrap` | `wrap: true` | Text wrapping |
+| `num_fmt` | `num_fmt: "#,##0"` | Number format |
+| `border` / `border_color` | `border: :thin` | Border style and color |
+
+Rules:
+
+- `set` accepts only scalars: String, Integer, Float, true, false, or nil. Do not pass a Hash or Array.
+- Use `formula` for formulas. Do not write a formula with `set` and a leading `=`.
+- Formula expressions normally omit the leading `=`.
+- `value(ref)` returns only a cached value. A formula added by the macro has no cached value unless `compute: true` was used.
+- Use `freeze_panes`, not `freeze`.
+- Unknown formatting options are errors. Do not invent option names.
+- Sheet names are limited to 31 characters and must not contain `[]:*?/\`.
+
+### Output
+
+| Function | Options |
+|---|---|
+| `to_xlsx(path = nil, compute: false, autofit: false)` | Formula evaluation, column auto-fit |
+| `to_json(path = nil, date_mode: :serial, book: true, compute: false, image_mode: :base64, overwrite_images: false)` | Date mode, book wrapper, images |
+| `to_md(path = nil, mode: :f, first_row_header: false, compact: false, range: nil, compute: false)` | Markdown display mode and range |
+| `to_html(path = nil, mode: :v, grid: false, range: nil, compute: false)` | HTML display mode and grid lines |
+| `to_csv(path = nil, sheet: nil, sheet_index: 0, range: nil, compute: false)` | Sheet selection and range |
+
+- Omit `path` or pass `"-"` to write to stdout.
+- Pass a string to write a file. Existing files are overwritten.
+- `to_json` uses the book wrapper by default. Use `book: false` for the single-sheet shape.
+- `date_mode` is `:serial`, `:display`, or `:rfc3339`.
+- `image_mode` is `:base64` or `:file`.
+- `mode` for Markdown/HTML is `:f` (formula first), `:v` (value first), or `:both`.
+- `sheet_index` is 1-based.
+- Multiple outputs are allowed. Do not mix multiple binary or text outputs on stdout unless the user explicitly wants concatenated data.
+- Conversion warnings go to stderr; the macro continues.
+
+## Examples
+
+### Formatted report
+
+```ruby
+new_workbook
+sheet "Sales"
+
+set "A1", "2026 Sales Report",
+    bold: true, size: 18, color: "FFFFFF", fill: "1F4E78", align: :center
+merge "A1:D1"
+row_height 1, 32
+
+set "A2", "Month", bold: true, fill: "D9E1F2"
+set "B2", "Sales", bold: true, fill: "D9E1F2"
+set "C2", "Cost",  bold: true, fill: "D9E1F2"
+set "D2", "Profit", bold: true, fill: "D9E1F2"
+
+set "A3", "Jan"
+set "B3", 120_000, num_fmt: "#,##0"
+set "C3",  80_000, num_fmt: "#,##0"
+formula "D3", "B3-C3", num_fmt: "#,##0"
+
+formula "B4", "SUM(B3:B3)", num_fmt: "#,##0", bold: true
+formula "C4", "SUM(C3:C3)", num_fmt: "#,##0", bold: true
+formula "D4", "B4-C4",      num_fmt: "#,##0", bold: true
+
+border "A2:D4", style: :thin, color: "8EA9DB"
+col_width "A", 10
+col_width "B", 14
+col_width "C", 14
+col_width "D", 14
+freeze_panes row: 2
+
+to_xlsx "sales.xlsx", compute: true
+```
+
+### JSON extraction
+
+```ruby
+new_workbook
+sheet "Items"
+
+set "A1", "Name", bold: true
+set "B1", "Score", bold: true
+
+data = read_json("data.json")
+data["items"].each_with_index do |item, i|
+  row = i + 2
+  set "A#{row}", item["name"]
+  set "B#{row}", item["score"]
+end
+
+to_xlsx "items.xlsx"
+```
+
+### CSV extraction with headers
+
+```ruby
+new_workbook
+sheet "Items"
+
+set "A1", "Name", bold: true
+set "B1", "Score", bold: true
+
+rows = read_csv("data.csv", headers: true)
+rows.each_with_index do |row, i|
+  r = i + 2
+  set "A#{r}", row["name"]
+  set "B#{r}", row["score"].to_i
+end
+
+to_xlsx "items.xlsx"
+```
+
+### CSV extraction as arrays
+
+```ruby
+new_workbook
+sheet "Items"
+
+rows = read_csv("data.csv")
+body = rows[1, rows.length - 1]
+
+set "A1", rows[0][0], bold: true
+set "B1", rows[0][1], bold: true
+
+body.each_with_index do |row, i|
+  r = i + 2
+  set "A#{r}", row[0]
+  set "B#{r}", row[1].to_i
+end
+
+to_xlsx "items.xlsx"
+```
+
+### Convert an existing workbook
+
+```ruby
+load "input.xlsx"
+
+to_json "output.json", date_mode: :rfc3339
+to_md   "output.md", mode: :both
+to_html "output.html", grid: true
+to_csv  "output.csv"
+```
+
+### Batch conversion
+
+```ruby
+%w[input1.json input2.json].each do |src|
+  load src
+  to_xlsx replace_ext(src, ".xlsx")
+end
+```
+
+Run batch macros with larger limits when needed:
+
+```sh
+json2xlsx macro batch.rb --max-time 30s --max-instructions 20000000
+```
+
+The defaults are 3 seconds and 5,000,000 instructions for the whole macro.
+
+## Common mistakes
+
+- Using `load "data.json"` for arbitrary JSON. Use `read_json "data.json"` instead.
+- Accessing JSON hashes as `data.items`. Use `data["items"]`.
+- Passing a Hash or Array to `set`. Extract a scalar value first.
+- Using CSV strings as numbers. Convert with `.to_i` / `.to_f`.
+- Forgetting `compute: true` and expecting formula results in `to_xlsx` / `to_json` / `to_csv`.
+- Using `-i` / `-o` with `json2xlsx macro`.
+- Forgetting to call any `to_*` output function.
+- Using `File`, `IO`, `eval`, `require`, or network access.
+- Using `freeze` instead of `freeze_panes`.
+- Using Regexp `sub` / `gsub`; use `replace_ext` or string slicing.
+- Writing multiple outputs to stdout and expecting separate streams.
+- Processing many files without raising `--max-time` / `--max-instructions`.
+- Reusing the same output path in a batch loop.
+- Using MCP `json2xlsx_validate` / `json2xlsx_preview` on a macro file.
+
+## Validation
+
+If a command runner is available:
+
+1. Write the macro to a `.rb` file.
+2. Run `json2xlsx macro file.rb`.
+3. For batch work, add `--max-time` and `--max-instructions`.
+4. Inspect outputs with `json2xlsx info -i out.xlsx`, `json2xlsx to-md`, or `json2xlsx to-json`.
+5. Compile/runtime errors include `file.rb:line`; fix the reported line.
+6. If execution is not possible, say that the macro was not run and provide the exact command for the user.
+
+## Final checklist
+
+- Is the macro a complete runnable `.rb` file?
+- Does it read the intended workbook or data?
+- Does it write at least one output?
+- Are JSON keys accessed as strings?
+- Are CSV values converted to numbers where needed?
+- Is `compute: true` set when formula values are required?
+- Are output paths distinct in batch loops?
+- Are execution limits sufficient for batch work?
+- Does it avoid `-i` / `-o`, `File` / `IO`, and Regexp `sub`?
+
+## References
+
+- [Macro DSL documentation](../../docs/macro.md)
+- [Report sample](../../samples/macros/report.rb)
+- [Conversion sample](../../samples/macros/convert.rb)
+- [Batch sample](../../samples/macros/batch.rb)
+- [JSON/CSV reading sample](../../samples/macros/read_data.rb)
