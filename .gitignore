@@ -19,3 +19,10 @@ samples/*_test.json
 coverage.html
 coverage.out
 *untrack.md
+/input1.json
+/input2.json
+/output.csv
+/output.html
+/output.json
+/output.md
+/report.md
