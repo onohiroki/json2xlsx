@@ -896,12 +896,17 @@ Copyright (c) 2026 ONO Hiroki.
 
 このツールは **MIT ライセンス** のもとで公開されています。
 
-主要な依存ライブラリのライセンスは以下の通りです：
-- `excelize`: BSD 3-Clause
-- `jsonschema/v6`: MIT
+直接依存のライセンスは以下の通りです：
+- `dateparse`: MIT
 - `go-runewidth`: MIT
-- `modelcontextprotocol/go-sdk`: Apache-2.0
-- `google/jsonschema-go`: MIT
+- `modelcontextprotocol/go-sdk`: Apache-2.0（一部のコントリビューションは MIT）
+- [`go-mrbc`](https://github.com/onohiroki/go-mrbc): MIT（Copyright (c) 2026 onohiroki and go-mrbc contributors）
+- [`go-mrbvm`](https://github.com/onohiroki/go-mrbvm): MIT（Copyright (c) 2026 onohiroki and go-mrbvm contributors）
+- `jsonschema/v6`: Apache-2.0
+- `excelize`: BSD 3-Clause
+- `golang.org/x/text`: BSD 3-Clause
+
+実行時依存とテスト専用依存の完全な一覧は [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) を参照してください。
 
 ## 参考
 
