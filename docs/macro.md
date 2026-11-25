@@ -385,6 +385,16 @@ macro.rb
   (such as image paths) are normalized.
 - Macros are CLI-only and are not exposed through the MCP server.
 
+## Skill for AI agents
+
+A skill for AI agents that write macros is included:
+
+- `skills/json2xlsx-mruby-macro-writer/SKILL.md`
+- `skills/json2xlsx-mruby-macro-writer/SKILL.ja.md`
+
+It covers `load` / `read_json` / `read_csv`, `set` / `formula`, `to_*`,
+common mistakes, execution limits, and a validation checklist.
+
 ## Dependencies
 
 `go-mrbc` and `go-mrbvm` are not tagged yet. `go.mod` therefore replaces

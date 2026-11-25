@@ -123,6 +123,7 @@ json2xlsx macro samples/macros/report.rb
 Omit an output path to write to stdout; pass a path to write a file. `puts` goes to stderr.
 For batch jobs, raise the limits with `--max-time` / `--max-instructions`.
 Use `read_json` / `read_csv` to read JSON / CSV as Ruby arrays and hashes and assign them to cells.
+A skill for AI agents writing macros is in [skills/json2xlsx-mruby-macro-writer/](skills/json2xlsx-mruby-macro-writer/).
 See [docs/macro.md](docs/macro.md) for the full DSL and file IO details.
 
 ### Formula engine
@@ -877,6 +878,8 @@ The `sheetjs-json-writer` skill included in the `skills/` directory is a SKILL.m
 This allows `json2xlsx` to remain simple under the assumption that "correctly formatted JSON will be provided".
 
 For simple tables, the companion `table-json-writer` skill in `skills/table-json-writer/` asks the AI to emit the higher-level `tables` format instead of a cell map. That format is usually shorter and less error-prone, while `sheetjs-json-writer` remains the right choice for charts, pictures, conditional formatting, and other advanced features.
+
+For mruby macros, the `json2xlsx-mruby-macro-writer` skill in `skills/json2xlsx-mruby-macro-writer/` constrains the AI to produce complete runnable `.rb` files using `load` / `read_json` / `read_csv` and the `to_*` output functions.
 
 A reimplementation referencing SheetJS-compatible specs can also be organized as a compatible implementation.[5][4]
 

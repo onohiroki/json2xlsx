@@ -377,6 +377,16 @@ macro.rb
   （画像パスなど）は正規化されます．
 - マクロは CLI 専用です．MCP サーバからは実行できません．
 
+## AI エージェント向けスキル
+
+AI エージェントにマクロを書かせるためのスキルを同梱しています。
+
+- `skills/json2xlsx-mruby-macro-writer/SKILL.md`
+- `skills/json2xlsx-mruby-macro-writer/SKILL.ja.md`
+
+`load` / `read_json` / `read_csv`，`set` / `formula`，`to_*` の使い方に加えて，
+よくある間違い，実行上限，検証手順を含みます。
+
 ## 依存関係
 
 `go-mrbc` と `go-mrbvm` はまだタグ付けされていないため，`go.mod` では

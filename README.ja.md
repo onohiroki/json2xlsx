@@ -126,6 +126,7 @@ json2xlsx macro samples/macros/report.rb
 出力先はパス省略時に標準出力，パス指定時にファイルです．`puts` は標準エラー出力に出ます．
 バッチ処理では `--max-time` / `--max-instructions` で実行上限を変更できます．
 `read_json` / `read_csv` を使うと，JSON / CSV を Ruby の配列・ハッシュとして読んでセルに代入できます．
+AI エージェントにマクロを書かせるためのスキルは [skills/json2xlsx-mruby-macro-writer/](skills/json2xlsx-mruby-macro-writer/) にあります．
 DSL とファイル IO の詳細は [docs/macro.ja.md](docs/macro.ja.md) を参照してください．
 
 ### 数式エンジン
@@ -880,6 +881,8 @@ type SheetBackground struct {
 このため，`json2xlsx` 側は「正しい形式の JSON が来る」前提でシンプルに保てます．
 
 単純な表には，`skills/table-json-writer/` の `table-json-writer` スキルを使って，セルマップではなく高レベルな `tables` 形式を出力させるのが有効です．この形式は短く，誤りも少なくなります．グラフ・画像・条件付き書式などが必要な場合は，引き続き `sheetjs-json-writer` を使います．
+
+mruby マクロを書かせる場合は，`skills/json2xlsx-mruby-macro-writer/` の `json2xlsx-mruby-macro-writer` スキルを使います．`load` / `read_json` / `read_csv` と `to_xlsx` / `to_json` / `to_md` / `to_html` / `to_csv` を使った，完全で実行可能な `.rb` を生成するための制約を与えます．
 
 また，SheetJS 互換の仕様を参考にした再実装は，互換実装として整理可能です．[5][4]
 
