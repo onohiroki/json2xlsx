@@ -886,7 +886,13 @@ mruby マクロを書かせる場合は，`skills/json2xlsx-mruby-macro-writer/`
 
 また，SheetJS 互換の仕様を参考にした再実装は，互換実装として整理可能です．[5][4]
 
+## 作者
+
+ONO Hiroki（GitHub: [@onohiroki](https://github.com/onohiroki)）
+
 ## ライセンス
+
+Copyright (c) 2026 ONO Hiroki.
 
 このツールは **MIT ライセンス** のもとで公開されています。
 

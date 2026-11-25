@@ -883,7 +883,13 @@ For mruby macros, the `json2xlsx-mruby-macro-writer` skill in `skills/json2xlsx-
 
 A reimplementation referencing SheetJS-compatible specs can also be organized as a compatible implementation.[5][4]
 
+## Author
+
+ONO Hiroki ([@onohiroki](https://github.com/onohiroki))
+
 ## Licensing
+
+Copyright (c) 2026 ONO Hiroki.
 
 This tool is licensed under the **MIT License**.
 
