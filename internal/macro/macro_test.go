@@ -1,0 +1,523 @@
+package macro
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/onohiroki/go-mrbc/mrbc"
+	"github.com/onohiroki/json2xlsx/internal/json2xlsx"
+	"github.com/xuri/excelize/v2"
+)
+
+func runTestMacro(t *testing.T, src string, wb *json2xlsx.Workbook, opts Options) error {
+	t.Helper()
+	if opts.Stdout == nil {
+		opts.Stdout = io.Discard
+	}
+	if opts.Stderr == nil {
+		opts.Stderr = io.Discard
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	return RunSource(ctx, "test_macro.rb", []byte(src), wb, opts)
+}
+
+func emptyWorkbook() *json2xlsx.Workbook {
+	return &json2xlsx.Workbook{}
+}
+
+func findStyle(t *testing.T, wb *json2xlsx.Workbook, id int) json2xlsx.Style {
+	t.Helper()
+	for _, style := range wb.Styles {
+		if style.ID == id {
+			return style
+		}
+	}
+	t.Fatalf("style id %d not found", id)
+	return json2xlsx.Style{}
+}
+
+func TestRunSourceSetAndFormat(t *testing.T) {
+	wb := emptyWorkbook()
+	src := `
+sheet "Report"
+set "A1", "Title", bold: true, size: 16, color: "FFFFFF", fill: "1F4E78", align: :center, valign: :center
+set "B2", 1234.5, num_fmt: "#,##0.00"
+set "C3", true
+formula "D4", "SUM(B2:B2)"
+merge "A1:D1"
+col_width "A", 20
+row_height 1, 30
+freeze_panes row: 2
+`
+	if err := runTestMacro(t, src, wb, Options{}); err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	if len(wb.Sheets) != 1 {
+		t.Fatalf("sheets = %d, want 1", len(wb.Sheets))
+	}
+	sh := wb.Sheets[0]
+	if sh.Name != "Report" {
+		t.Errorf("sheet name = %q, want Report", sh.Name)
+	}
+
+	a1 := sh.Cells["A1"]
+	if a1.T != "s" || a1.V != "Title" {
+		t.Errorf("A1 = %+v, want string Title", a1)
+	}
+	if a1.S == 0 {
+		t.Fatal("A1 style id is zero")
+	}
+	style := findStyle(t, wb, a1.S)
+	if style.Font == nil || !style.Font.Bold || style.Font.Size != 16 || style.Font.Color != "FFFFFF" {
+		t.Errorf("A1 font = %+v", style.Font)
+	}
+	if style.Fill == nil || len(style.Fill.Color) != 1 || style.Fill.Color[0] != "1F4E78" {
+		t.Errorf("A1 fill = %+v", style.Fill)
+	}
+	if style.Alignment == nil || style.Alignment.Horizontal != "center" || style.Alignment.Vertical != "center" {
+		t.Errorf("A1 alignment = %+v", style.Alignment)
+	}
+
+	b2 := sh.Cells["B2"]
+	if b2.T != "n" || b2.V != 1234.5 || b2.Z != "#,##0.00" {
+		t.Errorf("B2 = %+v", b2)
+	}
+	if c3 := sh.Cells["C3"]; c3.T != "b" || c3.V != true {
+		t.Errorf("C3 = %+v", c3)
+	}
+	if d4 := sh.Cells["D4"]; d4.T != "f" || d4.F != "SUM(B2:B2)" {
+		t.Errorf("D4 = %+v", d4)
+	}
+
+	if len(sh.Merges) != 1 || sh.Merges[0].Range != "A1:D1" {
+		t.Errorf("merges = %+v", sh.Merges)
+	}
+	if len(sh.Cols) != 1 || sh.Cols[0].Col != "A" || sh.Cols[0].Width != 20 {
+		t.Errorf("cols = %+v", sh.Cols)
+	}
+	if len(sh.RowDims) != 1 || sh.RowDims[0].Row != 1 || sh.RowDims[0].Height != 30 {
+		t.Errorf("rowDims = %+v", sh.RowDims)
+	}
+	if sh.Freeze == nil || sh.Freeze.Row != 2 {
+		t.Errorf("freeze = %+v", sh.Freeze)
+	}
+}
+
+func TestRunSourceUsesFirstSheetWhenSheetNotCalled(t *testing.T) {
+	wb := &json2xlsx.Workbook{
+		Sheets: []json2xlsx.Sheet{{
+			Name:  "Data",
+			Cells: map[string]json2xlsx.Cell{"A1": {T: "s", V: "old"}},
+		}},
+	}
+	if err := runTestMacro(t, `set "A1", "new"`, wb, Options{}); err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	if got := wb.Sheets[0].Cells["A1"]; got.V != "new" {
+		t.Errorf("A1 = %+v, want new", got)
+	}
+}
+
+func TestRunSourceStyleMergesExistingFormat(t *testing.T) {
+	wb := emptyWorkbook()
+	src := `
+sheet "S"
+set "A1", "x", fill: "FF0000", bold: true
+border "A1:A1", style: "thin", color: "000000"
+`
+	if err := runTestMacro(t, src, wb, Options{}); err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	cell := wb.Sheets[0].Cells["A1"]
+	style := findStyle(t, wb, cell.S)
+	if style.Fill == nil || len(style.Fill.Color) != 1 || style.Fill.Color[0] != "FF0000" {
+		t.Errorf("fill was not preserved: %+v", style.Fill)
+	}
+	if style.Font == nil || !style.Font.Bold {
+		t.Errorf("bold was not preserved: %+v", style.Font)
+	}
+	if len(style.Border) != 1 || style.Border[0].Style != "thin" || style.Border[0].Color != "000000" {
+		t.Errorf("border = %+v", style.Border)
+	}
+}
+
+func TestRunSourceStyleRangeReusesStyle(t *testing.T) {
+	wb := emptyWorkbook()
+	src := `
+sheet "S"
+set "A1", 1
+set "A2", 2
+style "A1:A2", fill: "FFF2CC", bold: true
+`
+	if err := runTestMacro(t, src, wb, Options{}); err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	a1 := wb.Sheets[0].Cells["A1"]
+	a2 := wb.Sheets[0].Cells["A2"]
+	if a1.S == 0 || a1.S != a2.S {
+		t.Errorf("style ids = %d, %d; want shared non-zero id", a1.S, a2.S)
+	}
+	if len(wb.Styles) != 1 {
+		t.Errorf("styles = %d, want 1", len(wb.Styles))
+	}
+}
+
+func TestRunSourceValueGetter(t *testing.T) {
+	wb := emptyWorkbook()
+	src := `
+sheet "S"
+set "B3", 120000
+set "C3", value("B3") * 2
+set "D3", value("Z99")
+`
+	if err := runTestMacro(t, src, wb, Options{}); err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	if got := wb.Sheets[0].Cells["C3"].V; got != int64(240000) {
+		t.Errorf("C3 = %#v, want int64(240000)", got)
+	}
+	if got := wb.Sheets[0].Cells["D3"].V; got != nil {
+		t.Errorf("D3 = %#v, want nil", got)
+	}
+}
+
+func TestRunSourceSheetIsCaseInsensitive(t *testing.T) {
+	wb := emptyWorkbook()
+	if err := runTestMacro(t, "sheet \"Data\"\nsheet \"data\"\nset \"A1\", 1", wb, Options{}); err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	if len(wb.Sheets) != 1 {
+		t.Fatalf("sheets = %d, want 1", len(wb.Sheets))
+	}
+}
+
+func TestRunSourceInvalidReference(t *testing.T) {
+	err := runTestMacro(t, `sheet "S"`+"\n"+`set "A0", 1`, emptyWorkbook(), Options{})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), `invalid cell reference "A0"`) {
+		t.Errorf("error = %v", err)
+	}
+	if !strings.Contains(err.Error(), "test_macro.rb:2") {
+		t.Errorf("error does not contain macro location: %v", err)
+	}
+}
+
+func TestRunSourceRuntimeError(t *testing.T) {
+	err := runTestMacro(t, `raise "boom"`, emptyWorkbook(), Options{})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), "boom") || !strings.Contains(err.Error(), "test_macro.rb:1") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestRunSourceStyleRangeTooLarge(t *testing.T) {
+	err := runTestMacro(t, "sheet \"S\"\nstyle \"A1:XFD1048576\", fill: \"FF0000\"", emptyWorkbook(), Options{})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), "covers") || !strings.Contains(err.Error(), "cells") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestRunSourceInstructionLimit(t *testing.T) {
+	err := runTestMacro(t, "while true\nend", emptyWorkbook(), Options{MaxInstructions: 1000, MaxTime: time.Second})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), "instruction limit") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestRunFileMRB(t *testing.T) {
+	src := []byte("new_workbook\nsheet \"S\"\nset \"A1\", \"from bytecode\"\nto_csv\n")
+	irep, err := mrbc.Compile(context.Background(), src, mrbc.Options{FilePath: "macro.rb"})
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	data, err := mrbc.Dump(irep)
+	if err != nil {
+		t.Fatalf("dump: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "macro.mrb")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if err := RunFile(context.Background(), path, Options{Stdout: &stdout, Stderr: &stderr}); err != nil {
+		t.Fatalf("RunFile: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "from bytecode") {
+		t.Errorf("stdout = %q", stdout.String())
+	}
+}
+
+func TestRunFileUnsupportedExtension(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "macro.txt")
+	if err := os.WriteFile(path, []byte("puts 1"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	err := RunFile(context.Background(), path, Options{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "unsupported file extension") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func writeTestFile(t *testing.T, dir, name, content string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write %s: %v", name, err)
+	}
+	return path
+}
+
+func TestRunSourceLoadJSONToXLSX(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "input.json", `{"name":"Data","cells":{"A1":{"t":"s","v":"before"}}}`)
+
+	src := `
+load "input.json"
+set "A1", "after"
+to_xlsx "out.xlsx"
+`
+	var stdout, stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: &stdout, Stderr: &stderr, WorkDir: dir,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v\nstderr: %s", err, stderr.String())
+	}
+
+	f, err := excelize.OpenFile(filepath.Join(dir, "out.xlsx"))
+	if err != nil {
+		t.Fatalf("open output: %v", err)
+	}
+	defer f.Close()
+	if value, _ := f.GetCellValue("Data", "A1"); value != "after" {
+		t.Errorf("A1 = %q, want after", value)
+	}
+}
+
+func TestRunSourceLoadXLSXToJSON(t *testing.T) {
+	dir := t.TempDir()
+	var input bytes.Buffer
+	if err := json2xlsx.Convert(strings.NewReader(`{"name":"Data","cells":{"A1":{"t":"s","v":"before"}}}`), &input, json2xlsx.ConvertOptions{}); err != nil {
+		t.Fatalf("create input xlsx: %v", err)
+	}
+	writeTestFile(t, dir, "input.xlsx", input.String())
+
+	src := `
+load "input.xlsx"
+set "A1", "after"
+to_json "out.json"
+`
+	var stdout, stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: &stdout, Stderr: &stderr, WorkDir: dir,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v\nstderr: %s", err, stderr.String())
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "out.json"))
+	if err != nil {
+		t.Fatalf("read json: %v", err)
+	}
+	if !strings.Contains(string(data), `"after"`) {
+		t.Errorf("json output does not contain after: %s", data)
+	}
+}
+
+func TestRunSourceLoadReplacesCurrentWorkbook(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "input.json", `{"name":"Data","cells":{"A1":{"t":"s","v":"before"}}}`)
+
+	src := `
+sheet "Old"
+load "input.json"
+set "A1", "after"
+to_xlsx "out.xlsx"
+`
+	var stdout, stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: &stdout, Stderr: &stderr, WorkDir: dir,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v\nstderr: %s", err, stderr.String())
+	}
+
+	f, err := excelize.OpenFile(filepath.Join(dir, "out.xlsx"))
+	if err != nil {
+		t.Fatalf("open output: %v", err)
+	}
+	defer f.Close()
+	sheets := f.GetSheetList()
+	if len(sheets) != 1 || sheets[0] != "Data" {
+		t.Errorf("sheets = %v, want [Data]", sheets)
+	}
+	if value, _ := f.GetCellValue("Data", "A1"); value != "after" {
+		t.Errorf("A1 = %q, want after", value)
+	}
+}
+
+func TestRunSourceMultipleOutputs(t *testing.T) {
+	dir := t.TempDir()
+	src := `
+new_workbook
+sheet "S"
+set "A1", "hello"
+set "B2", 42
+to_xlsx "out.xlsx"
+to_json "out.json"
+to_md "out.md"
+to_html "out.html"
+to_csv "out.csv"
+`
+	var stdout, stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: &stdout, Stderr: &stderr, WorkDir: dir,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v\nstderr: %s", err, stderr.String())
+	}
+	checks := map[string]string{
+		"out.json": "hello",
+		"out.md":   "hello",
+		"out.html": "hello",
+		"out.csv":  "hello",
+	}
+	for name, want := range checks {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		if !strings.Contains(string(data), want) {
+			t.Errorf("%s does not contain %q: %s", name, want, data)
+		}
+	}
+	f, err := excelize.OpenFile(filepath.Join(dir, "out.xlsx"))
+	if err != nil {
+		t.Errorf("open out.xlsx: %v", err)
+	} else {
+		_ = f.Close()
+	}
+}
+
+func TestRunSourceStdoutAndStderr(t *testing.T) {
+	src := `
+new_workbook
+sheet "S"
+set "A1", "hello"
+puts "diagnostic"
+to_md
+`
+	var stdout, stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: &stdout, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "hello") {
+		t.Errorf("stdout = %q, want hello", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "diagnostic") {
+		t.Errorf("stderr = %q, want diagnostic", stderr.String())
+	}
+	if strings.Contains(stdout.String(), "diagnostic") {
+		t.Errorf("diagnostic leaked into stdout: %q", stdout.String())
+	}
+}
+
+func TestRunSourceLoadStdin(t *testing.T) {
+	src := `
+load "-"
+to_csv
+`
+	var stdout, stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdin:  strings.NewReader(`[["a","b"],[1,2]]`),
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v\nstderr: %s", err, stderr.String())
+	}
+	if got := strings.TrimSpace(stdout.String()); got != "a,b\n1,2" {
+		t.Errorf("stdout = %q", got)
+	}
+}
+
+func TestRunSourceUnknownStyleOption(t *testing.T) {
+	src := `
+new_workbook
+sheet "S"
+set "A1", 1, boldd: true
+`
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), "unknown field") || !strings.Contains(err.Error(), "boldd") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestRunSourceInvalidDateMode(t *testing.T) {
+	dir := t.TempDir()
+	src := `
+new_workbook
+sheet "S"
+set "A1", 1
+to_json "out.json", date_mode: :bogus
+`
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: io.Discard, WorkDir: dir,
+	})
+	if err == nil || !strings.Contains(err.Error(), "invalid date_mode") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestRunSourceLoadMissingFile(t *testing.T) {
+	src := `load "does-not-exist.xlsx"`
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{Stdout: io.Discard, Stderr: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "open does-not-exist.xlsx") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestRunSourceReplaceExt(t *testing.T) {
+	src := `
+puts replace_ext("a.json", ".xlsx")
+puts replace_ext("dir/a.json", "xlsx")
+puts replace_ext("a", ".xlsx")
+puts replace_ext("dir/.env", ".xlsx")
+puts replace_ext("dir\\a.json", ".xlsx")
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard,
+		Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "a.xlsx\ndir/a.xlsx\na.xlsx\ndir/.env.xlsx\ndir\\a.xlsx"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("replace_ext output = %q, want %q", got, want)
+	}
+}

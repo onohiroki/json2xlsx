@@ -29,6 +29,25 @@ func ToCSVRange(r io.Reader, w io.Writer, sheetName string, sheetIndex int, data
 	return ToCSVWithFormat(r, w, sheetName, sheetIndex, dataJSON, false, compute, rangeStr)
 }
 
+// ToCSVWorkbook はパース済みの Workbook を CSV に変換する．
+// compute が true の場合は数式を評価してキャッシュ値を埋める．
+func ToCSVWorkbook(wb *Workbook, w io.Writer, sheetName string, sheetIndex int, compute bool, rangeStr string) error {
+	var rng *CellRange
+	if strings.TrimSpace(rangeStr) != "" {
+		parsed, err := ParseCellRange(rangeStr)
+		if err != nil {
+			return err
+		}
+		rng = &parsed
+	}
+	if compute {
+		for _, msg := range EvalWorkbookFormulas(wb) {
+			fmt.Fprintln(os.Stderr, msg)
+		}
+	}
+	return convertWorkbookObjectToCSV(*wb, w, nil, sheetName, sheetIndex, rng)
+}
+
 // ToCSVWithFormat は data JSON / table JSON を指定して CSV に変換する．
 func ToCSVWithFormat(r io.Reader, w io.Writer, sheetName string, sheetIndex int, dataJSON, tableJSON, compute bool, rangeStr string) error {
 	if dataJSON && tableJSON {

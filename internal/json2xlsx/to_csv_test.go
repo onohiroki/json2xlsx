@@ -739,3 +739,22 @@ func TestResolveSheet_EffectiveName(t *testing.T) {
 		t.Fatalf("unexpected sheet: %+v", sh)
 	}
 }
+
+func TestToCSVWorkbook_Basic(t *testing.T) {
+	wb := Workbook{Sheets: []Sheet{{
+		Name: "S",
+		Cells: map[string]Cell{
+			"A1": {T: "s", V: "a"},
+			"B1": {T: "n", V: 1},
+			"A2": {T: "s", V: "b"},
+			"B2": {T: "n", V: 2},
+		},
+	}}}
+	var out bytes.Buffer
+	if err := ToCSVWorkbook(&wb, &out, "", 0, false, ""); err != nil {
+		t.Fatalf("ToCSVWorkbook: %v", err)
+	}
+	if got := out.String(); got != "a,1\nb,2\n" {
+		t.Fatalf("got %q", got)
+	}
+}

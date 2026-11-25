@@ -1,0 +1,200 @@
+# json2xlsx mruby macro DSL prelude.
+#
+# The Go side registers a single host function, __j2x_apply(json), and this
+# prelude turns the keyword-argument DSL into JSON operations. The VM passes
+# positional arguments to host functions only, so **opts is serialized here.
+
+$j2x_sheet = nil
+
+def self.new_workbook
+  __j2x_apply(JSON.generate({"op" => "new_workbook"}))
+  $j2x_sheet = nil
+end
+
+# Replace the last file extension. The extension may omit the leading dot.
+# Examples: replace_ext("a.json", ".xlsx") => "a.xlsx"
+#           replace_ext("dir/a", "xlsx")   => "dir/a.xlsx"
+def self.replace_ext(path, ext)
+  s = path.to_s
+  e = ext.to_s
+  e = "." + e unless e.start_with?(".")
+
+  slash = s.rindex("/")
+  backslash = s.rindex("\\")
+  sep = slash
+  sep = backslash if backslash && (!sep || backslash > sep)
+
+  dot = s.rindex(".")
+  name_start = sep ? sep + 1 : 0
+  if dot && dot > name_start
+    s[0, dot] + e
+  else
+    s + e
+  end
+end
+
+def self.load(path, data_json: false, table_json: false)
+  __j2x_apply(JSON.generate({
+    "op" => "load",
+    "path" => path.to_s,
+    "data_json" => data_json,
+    "table_json" => table_json
+  }))
+  $j2x_sheet = nil
+end
+
+def self.sheet(name)
+  $j2x_sheet = name.to_s
+  __j2x_apply(JSON.generate({
+    "op" => "sheet",
+    "name" => $j2x_sheet
+  }))
+end
+
+def self.set(ref, value = nil, **opts)
+  __j2x_apply(JSON.generate({
+    "op" => "set",
+    "sheet" => $j2x_sheet,
+    "ref" => ref.to_s,
+    "value" => value,
+    "opts" => opts
+  }))
+end
+
+def self.formula(ref, expr, **opts)
+  __j2x_apply(JSON.generate({
+    "op" => "formula",
+    "sheet" => $j2x_sheet,
+    "ref" => ref.to_s,
+    "expr" => expr.to_s,
+    "opts" => opts
+  }))
+end
+
+def self.style(range, **opts)
+  __j2x_apply(JSON.generate({
+    "op" => "style",
+    "sheet" => $j2x_sheet,
+    "range" => range.to_s,
+    "opts" => opts
+  }))
+end
+
+def self.border(range, style: "thin", color: "000000")
+  self.style(range, border: style, border_color: color)
+end
+
+def self.merge(range)
+  __j2x_apply(JSON.generate({
+    "op" => "merge",
+    "sheet" => $j2x_sheet,
+    "range" => range.to_s
+  }))
+end
+
+def self.col_width(col, width)
+  __j2x_apply(JSON.generate({
+    "op" => "col_width",
+    "sheet" => $j2x_sheet,
+    "col" => col.to_s,
+    "width" => width
+  }))
+end
+
+def self.row_height(row, height)
+  __j2x_apply(JSON.generate({
+    "op" => "row_height",
+    "sheet" => $j2x_sheet,
+    "row" => row,
+    "height" => height
+  }))
+end
+
+def self.freeze_panes(row: 0, col: 0)
+  __j2x_apply(JSON.generate({
+    "op" => "freeze",
+    "sheet" => $j2x_sheet,
+    "row" => row,
+    "col" => col
+  }))
+end
+
+def self.value(ref)
+  __j2x_apply(JSON.generate({
+    "op" => "get",
+    "sheet" => $j2x_sheet,
+    "ref" => ref.to_s
+  }))
+end
+
+def self.to_xlsx(path = nil, compute: false, autofit: false)
+  __j2x_apply(JSON.generate({
+    "op" => "output",
+    "format" => "xlsx",
+    "path" => path && path.to_s,
+    "opts" => {
+      "compute" => compute,
+      "autofit" => autofit
+    }
+  }))
+end
+
+def self.to_json(path = nil, date_mode: :serial, book: true, compute: false,
+                 image_mode: :base64, overwrite_images: false)
+  __j2x_apply(JSON.generate({
+    "op" => "output",
+    "format" => "json",
+    "path" => path && path.to_s,
+    "opts" => {
+      "date_mode" => date_mode,
+      "book" => book,
+      "compute" => compute,
+      "image_mode" => image_mode,
+      "overwrite_images" => overwrite_images
+    }
+  }))
+end
+
+def self.to_md(path = nil, mode: :f, first_row_header: false, compact: false,
+               range: nil, compute: false)
+  __j2x_apply(JSON.generate({
+    "op" => "output",
+    "format" => "md",
+    "path" => path && path.to_s,
+    "opts" => {
+      "mode" => mode,
+      "first_row_header" => first_row_header,
+      "compact" => compact,
+      "range" => range && range.to_s,
+      "compute" => compute
+    }
+  }))
+end
+
+def self.to_html(path = nil, mode: :v, grid: false, range: nil, compute: false)
+  __j2x_apply(JSON.generate({
+    "op" => "output",
+    "format" => "html",
+    "path" => path && path.to_s,
+    "opts" => {
+      "mode" => mode,
+      "grid" => grid,
+      "range" => range && range.to_s,
+      "compute" => compute
+    }
+  }))
+end
+
+def self.to_csv(path = nil, sheet: nil, sheet_index: 0, range: nil, compute: false)
+  __j2x_apply(JSON.generate({
+    "op" => "output",
+    "format" => "csv",
+    "path" => path && path.to_s,
+    "opts" => {
+      "sheet" => sheet && sheet.to_s,
+      "sheet_index" => sheet_index,
+      "range" => range && range.to_s,
+      "compute" => compute
+    }
+  }))
+end
