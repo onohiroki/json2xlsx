@@ -20,8 +20,8 @@ Versions reflect the module graph and `go.sum` at the time of writing.
 | `github.com/mattn/go-runewidth` | `v0.0.24` | MIT | Copyright (c) 2016 Yasuhiro Matsumoto |
 | `github.com/modelcontextprotocol/go-sdk` | `v1.8.0` | Apache-2.0 (some contributions MIT) | See upstream LICENSE |
 | `github.com/mohae/deepcopy` | `v0.0.0-20170929034955-c48cc78d4826` | MIT | Copyright (c) 2014 Joel |
-| `github.com/onohiroki/go-mrbc` | `v0.0.0-20261124123222-4fb2630e6943` | MIT | Copyright (c) 2026 onohiroki and go-mrbc contributors |
-| `github.com/onohiroki/go-mrbvm` | `v0.0.0-20261124123222-133ac87d9910` | MIT | Copyright (c) 2026 onohiroki and go-mrbvm contributors |
+| `github.com/onohiroki/go-mrbc` | `v0.1.1` | MIT | Copyright (c) 2026 onohiroki and go-mrbc contributors |
+| `github.com/onohiroki/go-mrbvm` | `v0.1.2` | MIT | Copyright (c) 2026 onohiroki and go-mrbvm contributors |
 | `github.com/richardlehane/mscfb` | `v1.0.4` | Apache-2.0 | See upstream LICENSE |
 | `github.com/richardlehane/msoleps` | `v1.0.3` | Apache-2.0 | See upstream LICENSE |
 | `github.com/santhosh-tekuri/jsonschema/v6` | `v6.0.2` | Apache-2.0 | See upstream LICENSE |

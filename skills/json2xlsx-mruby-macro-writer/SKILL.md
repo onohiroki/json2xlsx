@@ -22,7 +22,7 @@ For plain SheetJS JSON or high-level `tables` JSON, use the
 - Use only the DSL described here. Do not use `File`, `IO`, network access, `eval`, Ruby `load`/`require`, or gems.
 - `puts` / `print` / `STDOUT` in the macro are diagnostic and go to stderr. Workbook output goes to stdout or a file through `to_*`.
 - If formulas need cached values, pass `compute: true` to the relevant `to_*` call.
-- Use `replace_ext` for file-name changes. Regexp-based `sub` / `gsub` is unreliable in the current mruby VM.
+- Use `replace_ext` for file-name changes. Regexp-based `sub` / `gsub` also works in the current mruby VM.
 - If a command runner is available, validate with `json2xlsx macro <file.rb>`. Do not use MCP `json2xlsx_validate` / `json2xlsx_preview` to validate macro source.
 - Macros are CLI-only. There is no MCP tool that executes them. If only MCP tools are available, write the `.rb` file and give the user the exact command.
 - File IO is restricted to the current directory by default. With `--allow-dir`, only the listed directories are allowed; add `--allow-dir .` to keep the current directory available.
@@ -323,7 +323,6 @@ The defaults are 3 seconds and 5,000,000 instructions for the whole macro.
 - Forgetting to call any `to_*` output function.
 - Using `File`, `IO`, `eval`, `require`, or network access.
 - Using `freeze` instead of `freeze_panes`.
-- Using Regexp `sub` / `gsub`; use `replace_ext` or string slicing.
 - Writing multiple outputs to stdout and expecting separate streams.
 - Processing many files without raising `--max-time` / `--max-instructions`.
 - Writing outside the current directory without `--allow-dir`.
@@ -353,7 +352,7 @@ If a command runner is available:
 - Are output paths distinct in batch loops?
 - Are all file paths inside the allowed directories (`--allow-dir`)?
 - Are execution limits sufficient for batch work?
-- Does it avoid `-i` / `-o`, `File` / `IO`, and Regexp `sub`?
+- Does it avoid `-i` / `-o`, `File` / `IO`?
 
 ## References
 

@@ -6,8 +6,8 @@ require (
 	github.com/araddon/dateparse v0.0.0-20210429162001-6b43995a97de
 	github.com/mattn/go-runewidth v0.0.24
 	github.com/modelcontextprotocol/go-sdk v1.8.0
-	github.com/onohiroki/go-mrbc v0.0.0
-	github.com/onohiroki/go-mrbvm v0.0.0-20261124123222-133ac87d9910
+	github.com/onohiroki/go-mrbc v0.1.1
+	github.com/onohiroki/go-mrbvm v0.1.2
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
 	github.com/xuri/excelize/v2 v2.8.1
 	golang.org/x/text v0.14.0
@@ -34,7 +34,3 @@ require (
 	golang.org/x/sys v0.41.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 )
-
-// go-mrbvm requires go-mrbc v0.0.0, which is not tagged yet. Pin it to the
-// current main pseudo-version until a tagged release is available.
-replace github.com/onohiroki/go-mrbc v0.0.0 => github.com/onohiroki/go-mrbc v0.0.0-20261124123222-4fb2630e6943

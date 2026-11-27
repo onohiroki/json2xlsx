@@ -524,6 +524,30 @@ puts replace_ext("dir\\a.json", ".xlsx")
 	}
 }
 
+func TestRunSourceRegexpSubAndGsub(t *testing.T) {
+	src := `
+name = "report.final.json"
+puts name.sub(/\.json\z/, ".xlsx")
+puts name.gsub(/\./, "-")
+puts "a1b2".gsub(/(\d)/, '<\1>')
+puts "a1b2".gsub(/\d/) { |m| (m.to_i * 2).to_s }
+t = "a1b2"
+t.gsub!(/\d/, "#")
+puts t
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "report.final.xlsx\nreport-final-json\na<1>b<2>\na2b4\na#b#"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("regexp output = %q, want %q", got, want)
+	}
+}
+
 func TestRunSourceReadJSONToCells(t *testing.T) {
 	dir := t.TempDir()
 	data := "\xEF\xBB\xBF" + `{"items":[{"name":"Alice","score":10},{"name":"Bob","score":20}]}`
