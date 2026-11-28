@@ -534,6 +534,8 @@ puts "a1b2".gsub(/\d/) { |m| (m.to_i * 2).to_s }
 t = "a1b2"
 t.gsub!(/\d/, "#")
 puts t
+puts "abc".sub("b", "X")
+puts "a-b-c".gsub("-", "+")
 `
 	var stderr bytes.Buffer
 	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
@@ -542,9 +544,48 @@ puts t
 	if err != nil {
 		t.Fatalf("RunSource: %v", err)
 	}
-	want := "report.final.xlsx\nreport-final-json\na<1>b<2>\na2b4\na#b#"
+	want := "report.final.xlsx\nreport-final-json\na<1>b<2>\na2b4\na#b#\naXc\na+b+c"
 	if got := strings.TrimSpace(stderr.String()); got != want {
 		t.Errorf("regexp output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceSandboxDeniesCapabilities(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"eval", `eval("1 + 1")`, "capability denied: eval"},
+		{"require", `require "json"`, "capability denied: require"},
+		{"file", `File.read("README.md")`, "capability denied: file-read"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := runTestMacro(t, tc.src, emptyWorkbook(), Options{})
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunSourceFiberLimit(t *testing.T) {
+	src := strconv.Itoa(DefaultMaxFibers+1) + ".times { Fiber.new { 1 } }"
+	err := runTestMacro(t, src, emptyWorkbook(), Options{})
+	if err == nil || !strings.Contains(err.Error(), "fiber limit") {
+		t.Fatalf("error = %v, want fiber limit", err)
+	}
+}
+
+func TestRunSourceEnumeratorLimit(t *testing.T) {
+	src := strconv.Itoa(DefaultMaxEnumerators+1) + ".times { e = [1].each; e.next }"
+	err := runTestMacro(t, src, emptyWorkbook(), Options{})
+	if err == nil || !strings.Contains(err.Error(), "enumerator limit") {
+		t.Fatalf("error = %v, want enumerator limit", err)
 	}
 }
 

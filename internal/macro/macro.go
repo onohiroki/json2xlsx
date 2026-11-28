@@ -35,7 +35,13 @@ const (
 	DefaultMaxTime = 3 * time.Second
 	// DefaultMaxOutputBytes is the default limit for macro stdout/stderr output.
 	DefaultMaxOutputBytes = 1 << 20
-	maxMacroFileBytes     = 1 << 20
+	// DefaultMaxFibers is the default limit for active Fibers in a macro.
+	DefaultMaxFibers = 64
+	// DefaultMaxEnumerators is the default limit for active Enumerators in a macro.
+	DefaultMaxEnumerators = 64
+	// DefaultMaxMemory is the default coarse heap-growth limit for a macro.
+	DefaultMaxMemory  int64 = 512 << 20
+	maxMacroFileBytes       = 1 << 20
 )
 
 // Options controls macro execution.
@@ -130,6 +136,7 @@ func runSource(ctx context.Context, path string, src []byte, wb *json2xlsx.Workb
 	if err != nil {
 		return err
 	}
+	defer state.Close()
 	if _, err := state.Run(ctx, prelude); err != nil {
 		return fmt.Errorf("macro prelude: %w", err)
 	}
@@ -145,6 +152,7 @@ func runBytecode(ctx context.Context, data []byte, wb *json2xlsx.Workbook, opts 
 	if err != nil {
 		return err
 	}
+	defer state.Close()
 	if _, err := state.Run(ctx, prelude); err != nil {
 		return fmt.Errorf("macro prelude: %w", err)
 	}
@@ -217,6 +225,9 @@ func newState(wb *json2xlsx.Workbook, opts Options) (*mrbvm.State, error) {
 		MaxArraySize:    100_000,
 		MaxHashSize:     100_000,
 		MaxStringSize:   16 << 20,
+		MaxFibers:       DefaultMaxFibers,
+		MaxEnumerators:  DefaultMaxEnumerators,
+		MaxMemory:       DefaultMaxMemory,
 	})
 	state.DefineFunction("__j2x_apply", func(ctx context.Context, s *mrbvm.State, self mrbvm.Value, args []mrbvm.Value, block mrbvm.Value) (mrbvm.Value, error) {
 		return b.apply(ctx, s, args)
