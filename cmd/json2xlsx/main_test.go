@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -26,7 +27,11 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
-	binPath = filepath.Join(tmpDir, "json2xlsx")
+	binName := "json2xlsx"
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	binPath = filepath.Join(tmpDir, binName)
 	cmd := exec.Command("go", "build", "-o", binPath, ".")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "build failed: %s\n", out)

@@ -5,7 +5,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
-	"path/filepath"
+	"path"
 	"strings"
 
 	"github.com/xuri/excelize/v2"
@@ -111,8 +111,8 @@ func extractChartFromChartsheet(f *excelize.File, csPath, sheetName string) (*Ch
 
 	drawingPath := resolveRelPath(csPath, drawingTarget)
 
-	drawingDir := filepath.Dir(drawingPath)
-	drawingRelsPath := drawingDir + "/_rels/" + filepath.Base(drawingPath) + ".rels"
+	drawingDir := path.Dir(drawingPath)
+	drawingRelsPath := drawingDir + "/_rels/" + path.Base(drawingPath) + ".rels"
 	drawingRels, err := loadChartRels(f, drawingRelsPath)
 	if err != nil {
 		return nil, false, fmt.Errorf("load drawing rels: %w", err)
@@ -138,8 +138,8 @@ func extractChartFromChartsheet(f *excelize.File, csPath, sheetName string) (*Ch
 
 // chartsheetRelsPath は chartsheet XML に対応する rels ファイルのパスを返す。
 func chartsheetRelsPath(csPath string) string {
-	csDir := filepath.Dir(csPath)
-	return csDir + "/_rels/" + filepath.Base(csPath) + ".rels"
+	csDir := path.Dir(csPath)
+	return csDir + "/_rels/" + path.Base(csPath) + ".rels"
 }
 
 // loadChartRels は指定されたパスから XML の relationships を読み込む。
@@ -161,8 +161,8 @@ func resolveRelPath(basePath, relTarget string) string {
 	if strings.HasPrefix(relTarget, "/") {
 		return strings.TrimPrefix(relTarget, "/")
 	}
-	baseDir := filepath.Dir(basePath)
-	cleaned := filepath.Clean(baseDir + "/" + relTarget)
+	baseDir := path.Dir(basePath)
+	cleaned := path.Clean(baseDir + "/" + relTarget)
 	return cleaned
 }
 
@@ -222,7 +222,7 @@ func extractChartsFromWorksheet(f *excelize.File, wsPath, sheetName string) ([]C
 		return nil, nil
 	}
 
-	wsRelsPath := filepath.Dir(wsPath) + "/_rels/" + filepath.Base(wsPath) + ".rels"
+	wsRelsPath := path.Dir(wsPath) + "/_rels/" + path.Base(wsPath) + ".rels"
 	wsRels, err := loadChartRels(f, wsRelsPath)
 	if err != nil {
 		return nil, fmt.Errorf("load worksheet rels: %w", err)
@@ -249,8 +249,8 @@ func extractChartsFromWorksheet(f *excelize.File, wsPath, sheetName string) ([]C
 
 // extractChartsFromDrawing は drawing XML をパースし全ての埋め込みグラフを抽出する。
 func extractChartsFromDrawing(f *excelize.File, drawingPath, sheetName string) ([]Chart, error) {
-	drawDir := filepath.Dir(drawingPath)
-	drawRelsPath := drawDir + "/_rels/" + filepath.Base(drawingPath) + ".rels"
+	drawDir := path.Dir(drawingPath)
+	drawRelsPath := drawDir + "/_rels/" + path.Base(drawingPath) + ".rels"
 	drawRels, err := loadChartRels(f, drawRelsPath)
 	if err != nil {
 		return nil, fmt.Errorf("load drawing rels: %w", err)
