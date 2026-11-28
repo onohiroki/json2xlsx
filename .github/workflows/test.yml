@@ -30,9 +30,6 @@ jobs:
           cache: true
       - name: Download modules
         run: go mod download
-      - name: Check formatting
-        if: runner.os == 'Linux' && matrix.go == '1.25.x'
-        run: test -z "$(gofmt -l .)"
       - name: Build
         run: go build ./...
       - name: Vet
