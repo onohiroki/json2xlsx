@@ -1,6 +1,6 @@
 # mruby マクロ
 
-`json2xlsx macro` は，mruby で書かれたマクロを実行する実験的なサブコマンドです．
+`json2xlsx macro` は，mruby で書かれたマクロを実行するサブコマンドです．
 マクロは純 Go 実装の mruby コンパイラ [go-mrbc](https://github.com/onohiroki/go-mrbc) と
 仮想マシン [go-mrbvm](https://github.com/onohiroki/go-mrbvm) で実行されます．
 
@@ -21,6 +21,9 @@ json2xlsx macro batch.rb --max-time 30s --max-instructions 20000000
 - `--max-time` は実行時間の上限（Go の duration 形式．既定 `3s`）
 - `--max-instructions` は VM 命令数の上限（既定 `5000000`）
 - どちらも正の値のみ指定できます．
+
+VM はこのほかに，同時に有効な Fiber を 64 個，Enumerator を 64 個までに制限し，
+ヒープ増加量を 512 MiB までに制限します．
 
 ## 基本ワークフロー
 
@@ -293,8 +296,9 @@ end
 
 - `load` と `to_*` は Go 側のホスト関数として実装されています．`os.Open` / `os.Create` などの
   ファイル IO は Go が行うため，mruby 側に `File` / `IO` は不要です．
-- mruby の sandbox ポリシーは `File` / `IO` / `Network` / `eval` などを拒否したままです．
-  マクロがファイルにアクセスできるのは DSL の `load` / `to_*` 経由だけです．
+- mruby の sandbox ポリシーは Ruby レベルの `eval` / `load` / `require` / `File` / `IO` /
+  `Network` を拒否します．上記の DSL `load` はホスト関数なので利用できます．
+  マクロがファイルにアクセスできるのは DSL と出力関数経由だけです．
 - ファイル IO は既定で **カレントディレクトリとその配下** だけを許可します．
 - `--allow-dir DIR` を指定すると，**指定したディレクトリだけ**が許可されます．
   cwd も使う場合は `--allow-dir .` を明示してください．複数指定できます．
@@ -410,6 +414,4 @@ AI エージェントにマクロを書かせるためのスキルを同梱し�
 
 ## 依存関係
 
-`go-mrbc` と `go-mrbvm` はまだタグ付けされていないため，`go.mod` では
-`go-mrbc v0.0.0` を main の pseudo-version に差し替えています．
-タグが公開されたら通常のバージョン指定に置き換えてください．
+マクロは `go-mrbc` v0.1.1 と `go-mrbvm` v0.1.2 で実行されます．

@@ -1,6 +1,6 @@
 # mruby macros
 
-`json2xlsx macro` is an experimental subcommand that runs mruby scripts.
+`json2xlsx macro` is a subcommand that runs mruby scripts.
 Macros run on the pure-Go mruby compiler [go-mrbc](https://github.com/onohiroki/go-mrbc) and
 virtual machine [go-mrbvm](https://github.com/onohiroki/go-mrbvm).
 
@@ -22,6 +22,9 @@ json2xlsx macro batch.rb --max-time 30s --max-instructions 20000000
 - `--max-time` is the wall-clock limit (Go duration syntax; default `3s`)
 - `--max-instructions` is the VM instruction limit (default `5000000`)
 - Both must be positive.
+
+The VM also limits a macro to 64 active Fibers, 64 active Enumerators, and
+512 MiB of heap growth.
 
 ## Basic flow
 
@@ -299,8 +302,9 @@ The execution time and instruction budget apply to the whole macro, so use
 
 - `load` and `to_*` are Go host functions. File IO uses `os.Open` / `os.Create`
   on the Go side, so mruby does not need `File` / `IO`.
-- The mruby sandbox still denies `File` / `IO` / `Network` / `eval`. Macros can
-  access files only through `load` and the output functions.
+- The mruby sandbox denies Ruby-level `eval`, `load`, `require`, `File`, `IO`,
+  and `Network`. The DSL `load` above is a host function and remains available.
+  Macros can access files only through the DSL and the output functions.
 - File IO defaults to the **current directory and its descendants**.
 - `--allow-dir DIR` restricts IO to **only the specified directories**.
   Add `--allow-dir .` if the current directory should remain available.
@@ -421,5 +425,4 @@ common mistakes, execution limits, and a validation checklist.
 
 ## Dependencies
 
-`go-mrbc` and `go-mrbvm` are not tagged yet. `go.mod` therefore replaces
-`go-mrbc v0.0.0` with a pseudo-version from main. Switch to normal versions once tags are available.
+Macros run on `go-mrbc` v0.1.1 and `go-mrbvm` v0.1.2.
