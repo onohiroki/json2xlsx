@@ -206,27 +206,14 @@ func (b *bridge) outputXLSX(path string, opts outputOptions) error {
 }
 
 func (b *bridge) outputJSON(path string, opts outputOptions) error {
-	dateMode, err := parseDateMode(opts.DateMode)
+	toOpts, err := jsonOptions(opts)
 	if err != nil {
 		return err
 	}
-	imageMode, err := parseImageMode(opts.ImageMode)
-	if err != nil {
-		return err
-	}
+	imageMode := toOpts.ImageMode
 	data, err := b.workbookXLSX(opts.Compute)
 	if err != nil {
 		return err
-	}
-	wrapWithBook := true
-	if opts.Book != nil {
-		wrapWithBook = *opts.Book
-	}
-	toOpts := json2xlsx.ToJSONOptions{
-		DateMode:        dateMode,
-		WrapWithBook:    wrapWithBook,
-		ImageMode:       imageMode,
-		OverwriteImages: opts.OverwriteImages,
 	}
 
 	if path == "" || path == "-" {
@@ -294,23 +281,9 @@ func (b *bridge) outputJSON(path string, opts outputOptions) error {
 }
 
 func (b *bridge) outputMarkdown(path string, opts outputOptions) error {
-	mode := strings.TrimSpace(opts.Mode)
-	if mode == "" {
-		mode = "f"
-	}
-	mdMode := json2xlsx.MarkdownMode(mode)
-	if err := json2xlsx.ValidateMode(mdMode); err != nil {
+	mdOpts, err := markdownOptions(opts, b.warn)
+	if err != nil {
 		return err
-	}
-	mdOpts := json2xlsx.MarkdownOptions{
-		Mode:           mdMode,
-		FirstRowHeader: opts.FirstRowHeader,
-		RowIndex:       !opts.FirstRowHeader,
-		ExplicitMode:   strings.TrimSpace(opts.Mode) != "",
-		EvalFormulas:   opts.Compute,
-		Compact:        opts.Compact,
-		Range:          opts.Range,
-		Warn:           b.warn,
 	}
 	return b.writeFile(path, func(w io.Writer) error {
 		return json2xlsx.ToMarkdownWorkbook(b.wb, w, mdOpts)
@@ -318,21 +291,9 @@ func (b *bridge) outputMarkdown(path string, opts outputOptions) error {
 }
 
 func (b *bridge) outputHTML(path string, opts outputOptions) error {
-	mode := strings.TrimSpace(opts.Mode)
-	if mode == "" {
-		mode = "v"
-	}
-	htmlMode := json2xlsx.MarkdownMode(mode)
-	if err := json2xlsx.ValidateMode(htmlMode); err != nil {
+	htmlOpts, err := htmlOptions(opts, b.warn)
+	if err != nil {
 		return err
-	}
-	htmlOpts := json2xlsx.HTMLOptions{
-		Mode:         htmlMode,
-		GridLines:    opts.Grid,
-		ExplicitMode: strings.TrimSpace(opts.Mode) != "",
-		EvalFormulas: opts.Compute,
-		Range:        opts.Range,
-		Warn:         b.warn,
 	}
 	return b.writeFile(path, func(w io.Writer) error {
 		return json2xlsx.ToHTMLWorkbook(b.wb, w, htmlOpts)
@@ -348,13 +309,17 @@ func (b *bridge) outputCSV(path string, opts outputOptions) error {
 // workbookXLSX serializes the current workbook to an in-memory XLSX so that
 // conversions can reuse the same code paths as the CLI commands.
 func (b *bridge) workbookXLSX(compute bool) ([]byte, error) {
+	return b.workbookXLSXFor(b.wb, compute)
+}
+
+func (b *bridge) workbookXLSXFor(wb *json2xlsx.Workbook, compute bool) ([]byte, error) {
 	var buf bytes.Buffer
 	convertOpts := json2xlsx.ConvertOptions{
 		EvalFormulas: compute,
 		BaseDir:      b.sourceBaseDir,
 		Warn:         b.warn,
 	}
-	if err := json2xlsx.ConvertWorkbook(b.wb, &buf, convertOpts); err != nil && !json2xlsx.IsWarningOnly(err) {
+	if err := json2xlsx.ConvertWorkbook(wb, &buf, convertOpts); err != nil && !json2xlsx.IsWarningOnly(err) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -415,6 +380,67 @@ func renameFile(from, to string) error {
 
 func (b *bridge) warn(msg string) {
 	fmt.Fprintln(b.stderr, msg)
+}
+
+func jsonOptions(opts outputOptions) (json2xlsx.ToJSONOptions, error) {
+	dateMode, err := parseDateMode(opts.DateMode)
+	if err != nil {
+		return json2xlsx.ToJSONOptions{}, err
+	}
+	imageMode, err := parseImageMode(opts.ImageMode)
+	if err != nil {
+		return json2xlsx.ToJSONOptions{}, err
+	}
+	wrapWithBook := true
+	if opts.Book != nil {
+		wrapWithBook = *opts.Book
+	}
+	return json2xlsx.ToJSONOptions{
+		DateMode:        dateMode,
+		WrapWithBook:    wrapWithBook,
+		ImageMode:       imageMode,
+		OverwriteImages: opts.OverwriteImages,
+	}, nil
+}
+
+func markdownOptions(opts outputOptions, warn func(string)) (json2xlsx.MarkdownOptions, error) {
+	mode := strings.TrimSpace(opts.Mode)
+	if mode == "" {
+		mode = "f"
+	}
+	mdMode := json2xlsx.MarkdownMode(mode)
+	if err := json2xlsx.ValidateMode(mdMode); err != nil {
+		return json2xlsx.MarkdownOptions{}, err
+	}
+	return json2xlsx.MarkdownOptions{
+		Mode:           mdMode,
+		FirstRowHeader: opts.FirstRowHeader,
+		RowIndex:       !opts.FirstRowHeader,
+		ExplicitMode:   strings.TrimSpace(opts.Mode) != "",
+		EvalFormulas:   opts.Compute,
+		Compact:        opts.Compact,
+		Range:          opts.Range,
+		Warn:           warn,
+	}, nil
+}
+
+func htmlOptions(opts outputOptions, warn func(string)) (json2xlsx.HTMLOptions, error) {
+	mode := strings.TrimSpace(opts.Mode)
+	if mode == "" {
+		mode = "v"
+	}
+	htmlMode := json2xlsx.MarkdownMode(mode)
+	if err := json2xlsx.ValidateMode(htmlMode); err != nil {
+		return json2xlsx.HTMLOptions{}, err
+	}
+	return json2xlsx.HTMLOptions{
+		Mode:         htmlMode,
+		GridLines:    opts.Grid,
+		ExplicitMode: strings.TrimSpace(opts.Mode) != "",
+		EvalFormulas: opts.Compute,
+		Range:        opts.Range,
+		Warn:         warn,
+	}, nil
 }
 
 func parseDateMode(mode string) (json2xlsx.DateMode, error) {

@@ -59,6 +59,12 @@ func effectiveSheetName(sh Sheet, index int) string {
 	return fmt.Sprintf("Sheet%d", index+1)
 }
 
+// EffectiveSheetName returns the display name of a sheet. Sheets without an
+// explicit name use the Excel-style fallback Sheet1, Sheet2, and so on.
+func EffectiveSheetName(sh Sheet, index int) string {
+	return effectiveSheetName(sh, index)
+}
+
 // ---------------------------------------------------------------------------
 // formulaValue — tagged union for numeric and string results
 // ---------------------------------------------------------------------------

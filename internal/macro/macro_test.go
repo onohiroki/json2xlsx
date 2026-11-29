@@ -589,6 +589,170 @@ func TestRunSourceEnumeratorLimit(t *testing.T) {
 	}
 }
 
+func TestRunSourceCurrentSheetState(t *testing.T) {
+	src := `
+puts current_sheet.nil?
+puts sheet_names.length
+puts current_sheet_info.nil?
+
+sheet "Report"
+puts current_sheet
+puts sheet_names.join(",")
+info = current_sheet_info
+puts "#{info["name"]}|#{info["index"]}|#{info["rows"]}|#{info["cols"]}|#{info["cells"]}|#{info["empty"]}"
+
+set "A1", "x"
+set "B2", 1, bold: true
+info = current_sheet_info
+puts "#{info["rows"]}|#{info["cols"]}|#{info["cells"]}|#{info["empty"]}"
+style "C3", bold: true
+info = current_sheet_info
+puts "#{info["rows"]}|#{info["cols"]}|#{info["cells"]}|#{info["empty"]}"
+
+sheet "Data"
+puts current_sheet
+puts sheet_names.join(",")
+info = current_sheet_info
+puts "#{info["rows"]}|#{info["cols"]}|#{info["cells"]}|#{info["empty"]}"
+
+sheet "Report"
+puts current_sheet
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "true\n0\ntrue\nReport\nReport\nReport|1|0|0|0|true\n2|2|2|false\n3|3|2|false\nData\nReport,Data\n0|0|0|true\nReport"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("sheet state output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceCurrentSheetAfterLoad(t *testing.T) {
+	dir := t.TempDir()
+	input := `{"version":"0.2","book":{"sheetOrder":["One","Two"],"sheets":{"One":{"cells":{"A1":{"t":"s","v":"one"}}},"Two":{"cells":{"A1":{"t":"s","v":"two"}}}}}}`
+	writeTestFile(t, dir, "input.json", input)
+
+	src := `
+load "input.json"
+puts current_sheet
+puts sheet_names.join(",")
+puts current_sheet_info["name"]
+puts current_sheet_info["cells"]
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr, WorkDir: dir,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "One\nOne,Two\nOne\n1"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("sheet state after load = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceWorkbookJSONMatchesToJSON(t *testing.T) {
+	dir := t.TempDir()
+	src := `
+new_workbook
+sheet "First"
+set "A1", "Name", bold: true
+set "B1", "Score"
+set "A2", "Alice"
+set "B2", 10
+set "A3", "Bob, Jr."
+set "B3", 20
+sheet "Second"
+set "A1", "other"
+to_json "book.json"
+puts(read_json("book.json") == workbook_json)
+puts(current_json["book"]["sheets"].key?("First"))
+puts(current_json["book"]["sheets"].key?("Second"))
+puts(current_json(book: false)["name"])
+
+new_workbook
+sheet "Only"
+set "A1", "x"
+set "B2", 2
+to_json "one.json"
+puts(current_json == read_json("one.json"))
+to_json "one_flat.json", book: false
+puts(current_json(book: false) == read_json("one_flat.json"))
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr, WorkDir: dir,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "true\nfalse\ntrue\nSecond\ntrue\ntrue"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("current/workbook JSON output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceCurrentCSVMarkdownAndHTML(t *testing.T) {
+	src := `
+new_workbook
+sheet "Data"
+set "A1", "Name"
+set "B1", "Score"
+set "A2", "Alice"
+set "B2", 10
+set "A3", "Bob, Jr."
+set "B3", 20
+rows = current_csv
+puts rows.length
+puts rows[1][0]
+puts rows[2][0]
+puts rows[1][1]
+hashes = current_csv(headers: true)
+puts hashes[1]["Name"]
+puts hashes[1]["Score"]
+sel = current_csv(range: "A1:A2")
+puts sel.length
+puts sel[1][0]
+
+sheet "Empty"
+puts current_csv.length
+
+sheet "Other"
+set "A1", "other"
+sheet "Data"
+md = current_md
+puts md.include?("Alice")
+puts md.include?("Bob, Jr.")
+puts md.include?("other")
+html = current_html
+puts html.include?("Alice")
+puts html.include?("other")
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "3\nAlice\nBob, Jr.\n10\nBob, Jr.\n20\n2\nAlice\n0\ntrue\ntrue\nfalse\ntrue\nfalse"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("current CSV/MD/HTML output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceCurrentJSONRequiresSheet(t *testing.T) {
+	err := runTestMacro(t, `current_json`, emptyWorkbook(), Options{})
+	if err == nil || !strings.Contains(err.Error(), "no sheet selected") {
+		t.Fatalf("error = %v, want no sheet selected", err)
+	}
+}
+
 func TestRunSourceReadJSONToCells(t *testing.T) {
 	dir := t.TempDir()
 	data := "\xEF\xBB\xBF" + `{"items":[{"name":"Alice","score":10},{"name":"Bob","score":20}]}`
