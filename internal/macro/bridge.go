@@ -165,6 +165,17 @@ type outputOp struct {
 	Opts   outputOptions `json:"opts"`
 }
 
+type renderOp struct {
+	opBase
+	Format   string        `json:"format"`
+	Workbook bool          `json:"workbook"`
+	Opts     outputOptions `json:"opts"`
+}
+
+type sheetStateOp struct {
+	opBase
+}
+
 type outputOptions struct {
 	Compute         bool   `json:"compute"`
 	AutoFit         bool   `json:"autofit"`
@@ -339,6 +350,26 @@ func (b *bridge) apply(_ context.Context, s *mrbvm.State, args []mrbvm.Value) (m
 		if err := b.output(op); err != nil {
 			return b.raise(s, err)
 		}
+	case "render":
+		var op renderOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		value, err := b.render(op)
+		if err != nil {
+			return b.raise(s, err)
+		}
+		return value, nil
+	case "sheet_state":
+		var op sheetStateOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		state, err := b.sheetStateJSON()
+		if err != nil {
+			return b.raise(s, err)
+		}
+		return mrbvm.StringValue(state), nil
 	default:
 		return b.raise(s, fmt.Errorf("unknown macro operation %q", env.Op))
 	}

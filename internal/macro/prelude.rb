@@ -55,16 +55,8 @@ def self.read_json(path)
   JSON.parse(read_text(path))
 end
 
-# Read CSV as an array of arrays. With headers: true, the first row is used as
-# keys and an array of hashes is returned. All fields are strings.
-def self.read_csv(path, headers: false, col_sep: ",")
-  rows = __j2x_apply(JSON.generate({
-    "op" => "read",
-    "format" => "csv",
-    "path" => path.to_s,
-    "col_sep" => col_sep.to_s
-  }))
-  return rows unless headers
+# Convert CSV rows to an array of hashes keyed by the first row.
+def self.__j2x_rows_to_hashes(rows)
   return [] if rows.length < 2
 
   keys = rows[0]
@@ -77,12 +69,41 @@ def self.read_csv(path, headers: false, col_sep: ",")
   end
 end
 
+# Read CSV as an array of arrays. With headers: true, the first row is used as
+# keys and an array of hashes is returned. All fields are strings.
+def self.read_csv(path, headers: false, col_sep: ",")
+  rows = __j2x_apply(JSON.generate({
+    "op" => "read",
+    "format" => "csv",
+    "path" => path.to_s,
+    "col_sep" => col_sep.to_s
+  }))
+  return rows unless headers
+  __j2x_rows_to_hashes(rows)
+end
+
 def self.sheet(name)
   $j2x_sheet = name.to_s
   __j2x_apply(JSON.generate({
     "op" => "sheet",
     "name" => $j2x_sheet
   }))
+end
+
+def self.__j2x_sheet_state
+  JSON.parse(__j2x_apply(JSON.generate({"op" => "sheet_state"})))
+end
+
+def self.current_sheet
+  __j2x_sheet_state["current"]
+end
+
+def self.current_sheet_info
+  __j2x_sheet_state["info"]
+end
+
+def self.sheet_names
+  __j2x_sheet_state["sheets"]
 end
 
 def self.set(ref, value = nil, **opts)
@@ -227,6 +248,79 @@ def self.to_csv(path = nil, sheet: nil, sheet_index: 0, range: nil, compute: fal
     "opts" => {
       "sheet" => sheet && sheet.to_s,
       "sheet_index" => sheet_index,
+      "range" => range && range.to_s,
+      "compute" => compute
+    }
+  }))
+end
+
+# Return the current sheet as parsed JSON.
+def self.current_json(book: true, date_mode: :serial, compute: false)
+  JSON.parse(__j2x_apply(JSON.generate({
+    "op" => "render",
+    "format" => "json",
+    "workbook" => false,
+    "opts" => {
+      "book" => book,
+      "date_mode" => date_mode,
+      "compute" => compute
+    }
+  })))
+end
+
+# Return the whole workbook as parsed JSON, matching to_json + read_json.
+def self.workbook_json(book: true, date_mode: :serial, compute: false)
+  JSON.parse(__j2x_apply(JSON.generate({
+    "op" => "render",
+    "format" => "json",
+    "workbook" => true,
+    "opts" => {
+      "book" => book,
+      "date_mode" => date_mode,
+      "compute" => compute
+    }
+  })))
+end
+
+# Return the current sheet as CSV rows. All fields are strings.
+def self.current_csv(headers: false, range: nil, compute: false)
+  rows = __j2x_apply(JSON.generate({
+    "op" => "render",
+    "format" => "csv",
+    "workbook" => false,
+    "opts" => {
+      "range" => range && range.to_s,
+      "compute" => compute
+    }
+  }))
+  return rows unless headers
+  __j2x_rows_to_hashes(rows)
+end
+
+def self.current_md(mode: :f, first_row_header: false, compact: false,
+                    range: nil, compute: false)
+  __j2x_apply(JSON.generate({
+    "op" => "render",
+    "format" => "md",
+    "workbook" => false,
+    "opts" => {
+      "mode" => mode,
+      "first_row_header" => first_row_header,
+      "compact" => compact,
+      "range" => range && range.to_s,
+      "compute" => compute
+    }
+  }))
+end
+
+def self.current_html(mode: :v, grid: false, range: nil, compute: false)
+  __j2x_apply(JSON.generate({
+    "op" => "render",
+    "format" => "html",
+    "workbook" => false,
+    "opts" => {
+      "mode" => mode,
+      "grid" => grid,
       "range" => range && range.to_s,
       "compute" => compute
     }
