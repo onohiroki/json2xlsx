@@ -877,6 +877,194 @@ puts sheet_info("Missing").nil?
 	}
 }
 
+func TestRunSourceSetRangeAndAppendRows(t *testing.T) {
+	src := `
+new_workbook
+sheet "S"
+set_range "B2", [["Name", "Score"], ["Alice", 10], ["Bob", 20]],
+          bold: true, num_fmt: "@"
+puts range_values("B2:C4").length
+puts cell("B2")["v"]
+puts cell("C3")["v"]
+puts cell("C3")["style"]["font"]["bold"]
+puts cell("C3")["z"]
+
+set_range "E1:F2", [[1, 2], [3, 4]]
+puts cell("F2")["v"]
+
+append_rows [["Carol", 30], ["Dave", 40]], italic: true
+puts cell("A5")["v"]
+puts cell("B5")["v"]
+puts cell("B5")["style"]["font"]["italic"]
+puts cell("C6").nil?
+puts range_values.length
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "3\nName\n10\ntrue\n@\n4\nCarol\n30\ntrue\ntrue\n6"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("set_range output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceSetRangeErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			"range too small",
+			"new_workbook\nsheet \"S\"\nset_range \"A1:B1\", [[1, 2], [3, 4]]",
+			"do not fit",
+		},
+		{
+			"non scalar",
+			"new_workbook\nsheet \"S\"\nset_range \"A1\", [[[1]]]",
+			"unsupported cell value type",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := runTestMacro(t, tc.src, emptyWorkbook(), Options{})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunSourceRenameCurrentSheet(t *testing.T) {
+	src := `
+new_workbook
+sheet "Old"
+set "A1", "x"
+rename_sheet "Old", "New"
+puts current_sheet
+set "A2", "y"
+puts cell("A2")["v"]
+puts sheet?("Old")
+puts sheet_names.join(",")
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "New\ny\nfalse\nNew"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("rename output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceDeleteAndMoveSheets(t *testing.T) {
+	src := `
+new_workbook
+sheet "A"
+set "A1", "a"
+sheet "B"
+set "A1", "b"
+sheet "C"
+set "A1", "c"
+puts sheet_names.join(",")
+
+rename_sheet "B", "Bee"
+puts sheet_names.join(",")
+puts current_sheet
+
+delete_sheet "A"
+puts sheet_names.join(",")
+puts current_sheet
+
+move_sheet "Bee", 2
+puts sheet_names.join(",")
+puts current_sheet
+
+move_sheet "C", 2
+puts sheet_names.join(",")
+puts current_sheet
+
+delete_sheet "C"
+puts current_sheet
+puts sheet_names.join(",")
+puts cell("A1")["v"]
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "A,B,C\nA,Bee,C\nC\nBee,C\nC\nC,Bee\nC\nBee,C\nC\nBee\nBee\nb"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("sheet operations output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceSheetOperationErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			"rename duplicate",
+			"new_workbook\nsheet \"A\"\nsheet \"B\"\nrename_sheet \"B\", \"A\"",
+			"already exists",
+		},
+		{
+			"delete missing",
+			"new_workbook\nsheet \"A\"\ndelete_sheet \"Missing\"",
+			"not found",
+		},
+		{
+			"move out of range",
+			"new_workbook\nsheet \"A\"\nmove_sheet \"A\", 2",
+			"out of range",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := runTestMacro(t, tc.src, emptyWorkbook(), Options{})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunSourceCellAndRangeCompute(t *testing.T) {
+	src := `
+new_workbook
+sheet "S"
+set "A1", 5
+formula "B1", "A1*2"
+puts cell("B1")["v"].nil?
+computed = cell("B1", compute: true)
+puts computed["v"]
+puts range_values("A1:B1", compute: true)[0][1]
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "true\n10\n10.0"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("compute output = %q, want %q", got, want)
+	}
+}
+
 func TestRunSourceCurrentJSONRequiresSheet(t *testing.T) {
 	err := runTestMacro(t, `current_json`, emptyWorkbook(), Options{})
 	if err == nil || !strings.Contains(err.Error(), "no sheet selected") {

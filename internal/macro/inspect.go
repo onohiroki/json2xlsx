@@ -33,10 +33,13 @@ type layoutPayload struct {
 	Freeze     *freezePayload      `json:"freeze"`
 }
 
-func (b *bridge) cellInfo(ref string) (mrbvm.Value, error) {
+func (b *bridge) cellInfo(ref string, compute bool) (mrbvm.Value, error) {
 	sh, err := b.currentSheet()
 	if err != nil {
 		return mrbvm.Nil, err
+	}
+	if compute {
+		b.evaluateFormulas()
 	}
 	axis, err := normalizeAxis(ref)
 	if err != nil {
@@ -67,10 +70,13 @@ func (b *bridge) cellInfo(ref string) (mrbvm.Value, error) {
 	return mrbvm.StringValue(string(data)), nil
 }
 
-func (b *bridge) rangeValues(rangeStr string) (mrbvm.Value, error) {
+func (b *bridge) rangeValues(rangeStr string, compute bool) (mrbvm.Value, error) {
 	sh, err := b.currentSheet()
 	if err != nil {
 		return mrbvm.Nil, err
+	}
+	if compute {
+		b.evaluateFormulas()
 	}
 
 	var rng json2xlsx.CellRange
@@ -136,6 +142,12 @@ func (b *bridge) layoutJSON() (string, error) {
 		return "", err
 	}
 	return string(data), nil
+}
+
+func (b *bridge) evaluateFormulas() {
+	for _, msg := range json2xlsx.EvalWorkbookFormulas(b.wb) {
+		b.warn(msg)
+	}
 }
 
 func (b *bridge) sheetInfoJSON(name string) (string, error) {
