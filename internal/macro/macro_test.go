@@ -746,6 +746,137 @@ puts html.include?("other")
 	}
 }
 
+func TestRunSourceCellInfo(t *testing.T) {
+	src := `
+new_workbook
+sheet "S"
+set "A1", "x", bold: true, num_fmt: "@"
+set "B2", 10
+formula "C3", "B2*2"
+style "D4", italic: true
+puts cell("A1")["v"]
+puts cell("A1")["z"]
+puts cell("A1")["style"]["font"]["bold"]
+puts cell("B2")["v"]
+puts cell("C3")["t"]
+puts cell("C3")["f"]
+puts cell("D4")["style"]["font"]["italic"]
+puts cell("Z9").nil?
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "x\n@\ntrue\n10\nf\nB2*2\ntrue\ntrue"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("cell info output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceRangeValues(t *testing.T) {
+	src := `
+new_workbook
+sheet "S"
+set "A1", "x"
+set "C2", 10
+rows = range_values("A1:C3")
+puts rows.length
+puts rows[0][0]
+puts rows[0][1].nil?
+puts rows[0][2].nil?
+puts rows[1][2]
+puts range_values.length
+puts range_values[1][2]
+
+sheet "Empty"
+puts range_values.length
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "3\nx\ntrue\ntrue\n10\n2\n10\n0"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("range values output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceRangeValuesLimit(t *testing.T) {
+	src := "new_workbook\nsheet \"S\"\nrange_values(\"A1:XFD1048576\")"
+	err := runTestMacro(t, src, emptyWorkbook(), Options{})
+	if err == nil || !strings.Contains(err.Error(), "too many cells") {
+		t.Fatalf("error = %v, want too many cells", err)
+	}
+}
+
+func TestRunSourceLayoutInfo(t *testing.T) {
+	src := `
+new_workbook
+sheet "S"
+merge "A1:B2"
+col_width "A", 20
+row_height 1, 30
+freeze_panes row: 2
+puts merges.join(",")
+puts col_widths[0]["col"]
+puts col_widths[0]["width"].to_i
+puts row_heights[0]["row"]
+puts row_heights[0]["height"].to_i
+puts freeze_info["row"]
+puts freeze_info["col"]
+freeze_panes row: 0, col: 0
+puts freeze_info.nil?
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "A1:B2\nA\n20\n1\n30\n2\n0\ntrue"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("layout output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceNamedSheetInfo(t *testing.T) {
+	src := `
+new_workbook
+sheet "Data"
+set "A1", "x"
+puts sheet?("data")
+puts sheet?("Missing")
+info = sheet_info("DATA")
+puts info["name"]
+puts info["index"]
+puts info["cells"]
+puts current_sheet
+
+sheet "Other"
+puts sheet_info("Data")["name"]
+puts current_sheet
+puts sheet_info("Missing").nil?
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "true\nfalse\nData\n1\n1\nData\nData\nOther\ntrue"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("sheet info output = %q, want %q", got, want)
+	}
+}
+
 func TestRunSourceCurrentJSONRequiresSheet(t *testing.T) {
 	err := runTestMacro(t, `current_json`, emptyWorkbook(), Options{})
 	if err == nil || !strings.Contains(err.Error(), "no sheet selected") {

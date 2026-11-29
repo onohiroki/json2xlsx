@@ -106,6 +106,56 @@ def self.sheet_names
   __j2x_sheet_state["sheets"]
 end
 
+def self.sheet_info(name)
+  JSON.parse(__j2x_apply(JSON.generate({
+    "op" => "sheet_info",
+    "name" => name.to_s
+  })))
+end
+
+def self.sheet?(name)
+  !sheet_info(name).nil?
+end
+
+# Return the full cell state, or nil when the cell does not exist.
+def self.cell(ref)
+  raw = __j2x_apply(JSON.generate({
+    "op" => "cell_info",
+    "ref" => ref.to_s
+  }))
+  return nil if raw.nil?
+  JSON.parse(raw)
+end
+
+# Return a rectangular array of cached values for a range. With no range,
+# use the current sheet's used range.
+def self.range_values(range = nil)
+  __j2x_apply(JSON.generate({
+    "op" => "range_values",
+    "range" => range && range.to_s
+  }))
+end
+
+def self.__j2x_layout
+  JSON.parse(__j2x_apply(JSON.generate({"op" => "layout"})))
+end
+
+def self.merges
+  __j2x_layout["merges"]
+end
+
+def self.col_widths
+  __j2x_layout["col_widths"]
+end
+
+def self.row_heights
+  __j2x_layout["row_heights"]
+end
+
+def self.freeze_info
+  __j2x_layout["freeze"]
+end
+
 def self.set(ref, value = nil, **opts)
   __j2x_apply(JSON.generate({
     "op" => "set",
