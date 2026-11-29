@@ -171,6 +171,8 @@ selection without changing it.
 | `current_sheet` | Current sheet name as a String, or `nil` when no sheet is selected |
 | `current_sheet_info` | Hash with the current sheet shape, or `nil` |
 | `sheet_names` | Array of all sheet names in workbook order |
+| `sheet_info(name)` | Hash for the named sheet, or `nil` |
+| `sheet?(name)` | `true` when the sheet exists |
 
 ```ruby
 sheet "Report"
@@ -178,7 +180,14 @@ puts current_sheet          # Report
 puts sheet_names.inspect    # ["Report", "Data"]
 puts current_sheet_info.inspect
 # {"name"=>"Report", "index"=>1, "rows"=>8, "cols"=>5, "cells"=>40, "empty"=>false}
+
+puts sheet_info("Data")["name"]
+puts sheet?("data")         # true
 ```
+
+`sheet_info` and `sheet?` are case-insensitive and do not change the current
+sheet. `sheet_info(current_sheet)` has the same shape as
+`current_sheet_info`.
 
 `current_sheet_info` contains:
 
@@ -189,6 +198,41 @@ puts current_sheet_info.inspect
 - `empty`: `true` when there are no value/formula cells
 
 Style-only cells are included in `rows` / `cols` but not in `cells`.
+
+## Inspecting cells and layout
+
+| Function | Result |
+|----------|--------|
+| `cell(ref)` | Hash with the cell state, or `nil` when the cell does not exist |
+| `range_values(range = nil)` | Rectangular Array of cached values |
+| `merges` | Array of merged range strings |
+| `col_widths` | Array of `{"col"=>"A", "width"=>20.0}` |
+| `row_heights` | Array of `{"row"=>1, "height"=>30.0}` |
+| `freeze_info` | `{"row"=>2, "col"=>0}` or `nil` |
+
+```ruby
+set "A1", 10, num_fmt: "#,##0", bold: true
+cell("A1")
+# {"t"=>"n", "v"=>10, "z"=>"#,##0",
+#  "style"=>{"font"=>{"bold"=>true}}}
+
+merges          # ["A1:B2"]
+col_widths      # [{"col"=>"A", "width"=>20.0}]
+row_heights     # [{"row"=>1, "height"=>30.0}]
+freeze_info     # {"row"=>2, "col"=>0}
+```
+
+`cell` returns the same `t` / `v` / `f` / `z` / `l` fields as the JSON cell
+format, plus a resolved `style` Hash. A style-only cell returns a Hash with
+`style` but no `v`; a missing cell returns `nil`.
+
+`range_values` returns a rectangular array with `nil` for empty cells and keeps
+Ruby value types. With no argument it uses the current sheet's used range.
+A range may contain at most 100,000 cells. Formula cells return their cached
+value; use `current_json(compute: true)` when formula evaluation is needed.
+
+`merges`, `col_widths`, and `row_heights` return only explicitly set layout
+information. `freeze_info` returns `nil` when no panes are frozen.
 
 ## Reading the current sheet
 
@@ -472,8 +516,9 @@ macro.rb
 - Only the mruby 4.0.0 subset is supported. Unsupported syntax fails at compile time
   with file name, line, and column.
 - There is exactly one current workbook. Multiple workbooks are not supported.
-- `to_info` and row-access APIs such as `rows` are not implemented. Use
-  `current_json` / `current_csv` / `current_sheet_info` for in-memory reads.
+- `to_info` and the legacy `rows` accessor are not implemented. Use
+  `range_values` / `current_json` / `current_csv` / `current_sheet_info` for
+  in-memory reads.
 - Formulas are not evaluated during the macro run; use `compute: true` on output.
 - `value(ref)` returns a scalar (string, number, boolean, or nil). Use
   `current_json` when structured cell data is needed.

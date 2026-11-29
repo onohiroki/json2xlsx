@@ -135,17 +135,51 @@ to_xlsx "data.xlsx"
 | `current_sheet` | カレントシート名，未選択なら `nil` |
 | `current_sheet_info` | `name` / `index` / `rows` / `cols` / `cells` / `empty` を持つ Hash |
 | `sheet_names` | 全シート名の Array |
+| `sheet_info(name)` | 指定シートの情報 Hash．存在しなければ `nil` |
+| `sheet?(name)` | シートが存在すれば `true` |
 
 ```ruby
 sheet "Data"
 puts current_sheet          # Data
 puts sheet_names.inspect    # ["Data", "Report"]
 puts current_sheet_info["rows"]
+puts sheet?("data")         # true
 ```
 
 - シートの切り替えは `sheet(name)`．存在しなければ作成する．
 - `load` は先頭シートを選択する．`new_workbook` 後はシート未選択．
 - `current_sheet_info["cells"]` は値・数式セルの数．書式だけのセルは `rows` / `cols` にだけ影響する．
+- `sheet_info` / `sheet?` は大文字小文字を無視し，カレントシートを変更しない．
+
+### セルとレイアウトの確認
+
+| 関数 | 戻り値 |
+|---|---|
+| `cell(ref)` | `t` / `v` / `f` / `z` / `l` / `style` を持つ Hash．なければ `nil` |
+| `range_values(range = nil)` | キャッシュ値の二次元 Array |
+| `merges` | 結合範囲の Array |
+| `col_widths` | `{"col", "width"}` の Array |
+| `row_heights` | `{"row", "height"}` の Array |
+| `freeze_info` | `{"row", "col"}` または `nil` |
+
+```ruby
+set "A1", 10, num_fmt: "#,##0", bold: true
+cell("A1")["v"]                 # 10
+cell("A1")["z"]                 # "#,##0"
+cell("A1")["style"]["font"]["bold"]
+
+range_values("A1:C3")
+range_values                    # 使用範囲
+merges
+col_widths
+row_heights
+freeze_info
+```
+
+- `cell` は存在しないセルで `nil`．書式だけのセルは `style` を持ち `v` を持たない．
+- `range_values` は空セルを `nil` にし，Ruby の型を保持する．最大 100,000 セル．
+- `range_values` は数式のキャッシュ値だけを返す．評価するには `current_json(compute: true)`．
+- レイアウトの getter は明示的に設定された値だけを返す．
 
 ### カレントシートの読み取り
 
@@ -370,6 +404,8 @@ json2xlsx macro batch.rb --max-time 30s --max-instructions 20000000
 - `to_*` の出力呼び出しを忘れる．`current_*` は出力ではない．
 - `sheet` / `load` でシートを選ぶ前に `current_*` を呼ぶ．
 - `current_json` に全シートが入ると思い込む．全体は `workbook_json`．
+- 数式や書式が必要なのに `value(ref)` を使う．→ `cell(ref)`．
+- `range_values` が数式を評価すると思い込む．返るのはキャッシュ値だけ．
 - `File` / `IO` / `eval` / `require` / ネットワークを使う．
 - `freeze` を使う．→ `freeze_panes`．
 - 複数の出力を stdout に出して，別ストリームになると思い込む．
