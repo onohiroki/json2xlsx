@@ -157,6 +157,72 @@ end
 
 未知の書式オプションはエラーになります（typo の検出のため）．
 
+## シートの確認
+
+`sheet(name)` でカレントシートを選択します．次の関数は選択状態を変更せずに確認できます．
+
+| 関数 | 戻り値 |
+|------|--------|
+| `current_sheet` | カレントシート名の String．シート未選択なら `nil` |
+| `current_sheet_info` | カレントシートの情報を持つ Hash．未選択なら `nil` |
+| `sheet_names` | ワークブック内の全シート名を順番に並べた Array |
+
+```ruby
+sheet "Report"
+puts current_sheet          # Report
+puts sheet_names.inspect    # ["Report", "Data"]
+puts current_sheet_info.inspect
+# {"name"=>"Report", "index"=>1, "rows"=>8, "cols"=>5, "cells"=>40, "empty"=>false}
+```
+
+`current_sheet_info` のキー:
+
+- `name`: シート名
+- `index`: 1 始まりのシート位置
+- `rows` / `cols`: 使用範囲の最大行・最大列
+- `cells`: 値または数式を持つセル数
+- `empty`: 値・数式セルが 1 つもなければ `true`
+
+書式だけのセルは `rows` / `cols` に含まれますが，`cells` には数えません．
+
+## カレントシートの読み取り
+
+次の関数はカレントシートをメモリ上で変換し，Ruby の値として返します．
+標準出力やファイルには書き出しません．シートの切り替えは `sheet(name)` で行います．
+
+| 関数 | 戻り値 |
+|------|--------|
+| `current_json(book: true, date_mode: :serial, compute: false)` | カレントシートの Hash |
+| `workbook_json(book: true, date_mode: :serial, compute: false)` | ワークブック全体の Hash |
+| `current_csv(headers: false, range: nil, compute: false)` | 文字列配列の配列，または `headers: true` で Hash 配列 |
+| `current_md(mode: :f, first_row_header: false, compact: false, range: nil, compute: false)` | Markdown の String |
+| `current_html(mode: :v, grid: false, range: nil, compute: false)` | HTML の String |
+
+```ruby
+sheet "Data"
+
+json = current_json
+json_flat = current_json(book: false)
+book = workbook_json
+
+rows = current_csv
+rows = current_csv(headers: true)
+markdown = current_md
+html = current_html
+```
+
+- `current_json` はカレントシートだけを返します．`book: true`（既定）では
+  `version` + `book` ラッパー，`book: false` ではシート単体の Hash になります．
+- `workbook_json` は全シートを変換します．同じオプションなら，
+  `to_json` で書き出したファイルを `read_json` した値と同じになります．
+- `current_csv` の値は `read_csv` と同じく文字列です．数値は `.to_i` /
+  `.to_f` で変換してください．
+- 空のカレントシートでは `current_csv` は `[]`，`current_md` /
+  `current_html` は `""` を返します．
+- メモリ上の JSON は常に画像を base64 にします．`image_mode: :file` は
+  指定できません．`current_json` はグラフを含みませんが，`workbook_json`
+  は `to_json` と同じくグラフを含みます．
+
 ## 出力
 
 出力関数の `path` を省略するか `"-"` を指定すると **標準出力** に書き出します．
@@ -394,9 +460,11 @@ macro.rb
 
 - mruby 4.0.0 のサブセットです．未対応構文はコンパイル時にファイル名・行番号付きで失敗します．
 - カレントワークブックは 1 つだけです．複数ブックの同時保持は未対応です．
-- `to_info`，`rows` / `sheet_names` などの範囲読み取り API は未対応です．
+- `to_info` と `rows` などの行読み取り API は未対応です．メモリ上で読む場合は
+  `current_json` / `current_csv` / `current_sheet_info` を使います．
 - マクロ実行時点では数式は評価されません．各出力関数の `compute: true` で評価されます．
-- マクロが読み取れるセル値はスカラー（文字列・数値・真偽値・nil）です．
+- `value(ref)` が返すセル値はスカラー（文字列・数値・真偽値・nil）です．
+  構造化されたセルデータが必要なら `current_json` を使います．
 - 1 回の `style` / `border` で適用できる範囲は 100,000 セルまでです．
 - `to_json` はメモリ上の XLSX を経由するため，JSON 入力の一部の表現
   （画像パスなど）は正規化されます．

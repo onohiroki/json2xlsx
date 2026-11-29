@@ -161,6 +161,73 @@ Formatting options for `set` / `formula` / `style`:
 
 Unknown formatting options are rejected to catch typos.
 
+## Inspecting sheets
+
+`sheet(name)` selects the current sheet. These functions report the current
+selection without changing it.
+
+| Function | Result |
+|----------|--------|
+| `current_sheet` | Current sheet name as a String, or `nil` when no sheet is selected |
+| `current_sheet_info` | Hash with the current sheet shape, or `nil` |
+| `sheet_names` | Array of all sheet names in workbook order |
+
+```ruby
+sheet "Report"
+puts current_sheet          # Report
+puts sheet_names.inspect    # ["Report", "Data"]
+puts current_sheet_info.inspect
+# {"name"=>"Report", "index"=>1, "rows"=>8, "cols"=>5, "cells"=>40, "empty"=>false}
+```
+
+`current_sheet_info` contains:
+
+- `name`: sheet name
+- `index`: 1-based sheet position
+- `rows` / `cols`: maximum used row and column
+- `cells`: number of cells with a value or formula
+- `empty`: `true` when there are no value/formula cells
+
+Style-only cells are included in `rows` / `cols` but not in `cells`.
+
+## Reading the current sheet
+
+These functions convert the current sheet in memory and return Ruby values.
+They do not write to stdout or files. Use `sheet(name)` to switch sheets.
+
+| Function | Result |
+|----------|--------|
+| `current_json(book: true, date_mode: :serial, compute: false)` | Hash for the current sheet |
+| `workbook_json(book: true, date_mode: :serial, compute: false)` | Hash for the whole workbook |
+| `current_csv(headers: false, range: nil, compute: false)` | Array of String arrays, or an array of hashes with `headers: true` |
+| `current_md(mode: :f, first_row_header: false, compact: false, range: nil, compute: false)` | Markdown String |
+| `current_html(mode: :v, grid: false, range: nil, compute: false)` | HTML String |
+
+```ruby
+sheet "Data"
+
+json = current_json
+json_flat = current_json(book: false)
+book = workbook_json
+
+rows = current_csv
+rows = current_csv(headers: true)
+markdown = current_md
+html = current_html
+```
+
+- `current_json` returns the current sheet only. With `book: true` (default) it
+  uses the `version` + `book` wrapper; `book: false` returns the sheet object.
+- `workbook_json` converts every sheet. With the same options it returns the
+  same value as `read_json` on a file written by `to_json`.
+- `current_csv` uses the same string values as `read_csv`; use `.to_i` /
+  `.to_f` for numbers.
+- An empty current sheet yields `[]` from `current_csv` and `""` from
+  `current_md` / `current_html`.
+- In-memory JSON always uses base64 images; `image_mode: :file` is not
+  supported. `current_json` does not include charts, while `workbook_json`
+  keeps the same charts as `to_json`.
+
 ## Output
 
 Omit the `path` argument or pass `"-"` to write to **stdout**. Pass a string to
@@ -405,9 +472,11 @@ macro.rb
 - Only the mruby 4.0.0 subset is supported. Unsupported syntax fails at compile time
   with file name, line, and column.
 - There is exactly one current workbook. Multiple workbooks are not supported.
-- `to_info` and range-reading APIs such as `rows` / `sheet_names` are not implemented.
+- `to_info` and row-access APIs such as `rows` are not implemented. Use
+  `current_json` / `current_csv` / `current_sheet_info` for in-memory reads.
 - Formulas are not evaluated during the macro run; use `compute: true` on output.
-- Cell values read by a macro are scalars (string, number, boolean, or nil).
+- `value(ref)` returns a scalar (string, number, boolean, or nil). Use
+  `current_json` when structured cell data is needed.
 - A single `style` / `border` call can cover at most 100,000 cells.
 - `to_json` goes through an in-memory XLSX, so some JSON-only representations
   (such as image paths) are normalized.
