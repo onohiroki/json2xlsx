@@ -213,9 +213,11 @@ func extractSheet(f *excelize.File, name string, sc *styleCollector, opts ToJSON
 	}
 	defer func() { _ = rows.Close() }()
 
+	rowSet := map[int]struct{}{}
 	rowIdx := 0
 	for rows.Next() {
 		rowIdx++
+		rowSet[rowIdx] = struct{}{}
 		cols, err := rows.Columns()
 		if err != nil {
 			return sh, err
@@ -287,15 +289,9 @@ func extractSheet(f *excelize.File, name string, sc *styleCollector, opts ToJSON
 			sh.Cols = append(sh.Cols, info)
 		}
 	}
+	applyHiddenColumns(f, name, &sh)
 
 	// rowDims
-	rowSet := map[int]struct{}{}
-	for axis := range sh.Cells {
-		_, rIdx, err := excelize.CellNameToCoordinates(axis)
-		if err == nil {
-			rowSet[rIdx] = struct{}{}
-		}
-	}
 	for r := range rowSet {
 		h, err := f.GetRowHeight(name, r)
 		if err != nil {
