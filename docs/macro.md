@@ -142,6 +142,11 @@ end
 | `col_width(col, width)` | Set a column width |
 | `row_height(row, height)` | Set a row height |
 | `freeze_panes(row:, col:)` | Freeze panes |
+| `set_range(anchor, rows, **opts)` | Write a two-dimensional array starting at `anchor` |
+| `append_rows(rows, **opts)` | Append rows at column A below the used range |
+| `rename_sheet(old, new)` | Rename a sheet |
+| `delete_sheet(name)` | Delete a sheet |
+| `move_sheet(name, index)` | Move a sheet to a 1-based position |
 | `value(ref)` | Read a cell value (cached value) |
 | `replace_ext(path, ext)` | Replace the file extension (e.g. `replace_ext("a.json", ".xlsx")` → `"a.xlsx"`) |
 
@@ -160,6 +165,42 @@ Formatting options for `set` / `formula` / `style`:
 | `border` / `border_color` | `border: :thin` | Border style and color |
 
 Unknown formatting options are rejected to catch typos.
+
+## Bulk writing
+
+Use `set_range` and `append_rows` for larger tables. `values` must be an array
+of row arrays, and each cell must be a scalar.
+
+```ruby
+set_range "A1", [["Name", "Score"], ["Alice", 10], ["Bob", 20]],
+          bold: true
+append_rows [["Carol", 30], ["Dave", 40]]
+```
+
+- `set_range(anchor, rows, **opts)` starts at `anchor`. The anchor may be a
+  single cell (`"B2"`) or a range (`"B2:C4"`). With a range, the rows must fit
+  inside it.
+- `append_rows(rows, **opts)` starts at column A, immediately below the used
+  range.
+- Formatting options from `set` are applied to every written cell.
+- A `nil` cell clears the value. With formatting options it leaves a
+  style-only cell.
+- One call can write at most 100,000 cells.
+
+## Sheet management
+
+```ruby
+rename_sheet "Data", "Report"
+delete_sheet "Old"
+move_sheet "Report", 1
+```
+
+- Sheet names are matched case-insensitively. `move_sheet` takes a 1-based
+  position.
+- The current selection is updated after the operation. Deleting the current
+  sheet selects the next remaining sheet, or leaves no sheet selected.
+- Renaming does not rewrite formula references or chart series that use the
+  old sheet name; update those explicitly if needed.
 
 ## Inspecting sheets
 
@@ -203,8 +244,8 @@ Style-only cells are included in `rows` / `cols` but not in `cells`.
 
 | Function | Result |
 |----------|--------|
-| `cell(ref)` | Hash with the cell state, or `nil` when the cell does not exist |
-| `range_values(range = nil)` | Rectangular Array of cached values |
+| `cell(ref, compute: false)` | Hash with the cell state, or `nil` when the cell does not exist |
+| `range_values(range = nil, compute: false)` | Rectangular Array of cached values |
 | `merges` | Array of merged range strings |
 | `col_widths` | Array of `{"col"=>"A", "width"=>20.0}` |
 | `row_heights` | Array of `{"row"=>1, "height"=>30.0}` |
@@ -229,7 +270,8 @@ format, plus a resolved `style` Hash. A style-only cell returns a Hash with
 `range_values` returns a rectangular array with `nil` for empty cells and keeps
 Ruby value types. With no argument it uses the current sheet's used range.
 A range may contain at most 100,000 cells. Formula cells return their cached
-value; use `current_json(compute: true)` when formula evaluation is needed.
+value; pass `compute: true` to `cell` or `range_values` to evaluate formulas
+first.
 
 `merges`, `col_widths`, and `row_heights` return only explicitly set layout
 information. `freeze_info` returns `nil` when no panes are frozen.
@@ -519,7 +561,8 @@ macro.rb
 - `to_info` and the legacy `rows` accessor are not implemented. Use
   `range_values` / `current_json` / `current_csv` / `current_sheet_info` for
   in-memory reads.
-- Formulas are not evaluated during the macro run; use `compute: true` on output.
+- Formulas are not evaluated automatically; use `compute: true` on output,
+  `cell`, or `range_values`. Renaming a sheet does not rewrite formula references.
 - `value(ref)` returns a scalar (string, number, boolean, or nil). Use
   `current_json` when structured cell data is needed.
 - A single `style` / `border` call can cover at most 100,000 cells.

@@ -129,7 +129,8 @@ json2xlsx macro samples/macros/report.rb
 `read_json` / `read_csv` を使うと，JSON / CSV を Ruby の配列・ハッシュとして読んでセルに代入できます．
 `current_json` / `current_csv` / `current_md` / `current_html` でカレントシートをメモリ上で読み取れ，
 `workbook_json` でワークブック全体，`current_sheet` / `sheet_names` / `cell` / `range_values`
-でシート・セル・レイアウトを確認できます．
+でシート・セル・レイアウトを確認できます．一括書き込みは `set_range` / `append_rows`，
+シート操作は `rename_sheet` / `delete_sheet` / `move_sheet` を使います．
 AI エージェントにマクロを書かせるためのスキルは [skills/json2xlsx-mruby-macro-writer/](skills/json2xlsx-mruby-macro-writer/) にあります．
 DSL とファイル IO の詳細は [docs/macro.ja.md](docs/macro.ja.md) を参照してください．
 

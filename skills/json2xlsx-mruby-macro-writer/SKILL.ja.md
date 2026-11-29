@@ -155,8 +155,8 @@ puts sheet?("data")         # true
 
 | 関数 | 戻り値 |
 |---|---|
-| `cell(ref)` | `t` / `v` / `f` / `z` / `l` / `style` を持つ Hash．なければ `nil` |
-| `range_values(range = nil)` | キャッシュ値の二次元 Array |
+| `cell(ref, compute: false)` | `t` / `v` / `f` / `z` / `l` / `style` を持つ Hash．なければ `nil` |
+| `range_values(range = nil, compute: false)` | キャッシュ値の二次元 Array |
 | `merges` | 結合範囲の Array |
 | `col_widths` | `{"col", "width"}` の Array |
 | `row_heights` | `{"row", "height"}` の Array |
@@ -178,7 +178,7 @@ freeze_info
 
 - `cell` は存在しないセルで `nil`．書式だけのセルは `style` を持ち `v` を持たない．
 - `range_values` は空セルを `nil` にし，Ruby の型を保持する．最大 100,000 セル．
-- `range_values` は数式のキャッシュ値だけを返す．評価するには `current_json(compute: true)`．
+- `cell` / `range_values` は数式のキャッシュ値を返す．評価するには `compute: true` を渡す．
 - レイアウトの getter は明示的に設定された値だけを返す．
 
 ### カレントシートの読み取り
@@ -221,6 +221,11 @@ markdown = current_md
 | `col_width(col, width)` | 列幅を設定する |
 | `row_height(row, height)` | 行の高さを設定する |
 | `freeze_panes(row:, col:)` | 固定ペインを設定する |
+| `set_range(anchor, rows, **opts)` | 2 次元配列をアンカーから書き込む |
+| `append_rows(rows, **opts)` | 使用範囲の下に A 列から行を追加する |
+| `rename_sheet(old, new)` | シート名を変更する |
+| `delete_sheet(name)` | シートを削除する |
+| `move_sheet(name, index)` | シートを 1 始まりの位置へ移動する |
 | `value(ref)` | セルのキャッシュ値を読み取る |
 | `replace_ext(path, ext)` | 最後の拡張子を置き換える |
 
@@ -247,6 +252,31 @@ markdown = current_md
 - `freeze` ではなく `freeze_panes` を使う．
 - 未知の書式オプションはエラーになる．存在しないオプション名を書かない．
 - シート名は 31 文字以内．`[]:*?/\` は使えない．
+
+### 一括書き込み
+
+```ruby
+set_range "A1", [["Name", "Score"], ["Alice", 10], ["Bob", 20]], bold: true
+append_rows [["Carol", 30], ["Dave", 40]]
+```
+
+- `values` は行の配列の配列．各セルはスカラー．
+- `set_range` はセル (`"B2"`) または範囲 (`"B2:C4"`) をアンカーにする．範囲指定では値が収まる必要がある．
+- `append_rows` は使用範囲の直下，A 列から追加する．
+- 書式オプションは書き込む全セルに適用される．
+- 1 回の書き込みは最大 100,000 セル．
+
+### シート操作
+
+```ruby
+rename_sheet "Data", "Report"
+delete_sheet "Old"
+move_sheet "Report", 1
+```
+
+- シート名は大文字小文字を無視．`move_sheet` の位置は 1 始まり．
+- 操作後はカレントシートが更新される．
+- 名前変更では数式参照は自動更新されない．必要なら手動で更新する．
 
 ### 出力
 
@@ -405,7 +435,9 @@ json2xlsx macro batch.rb --max-time 30s --max-instructions 20000000
 - `sheet` / `load` でシートを選ぶ前に `current_*` を呼ぶ．
 - `current_json` に全シートが入ると思い込む．全体は `workbook_json`．
 - 数式や書式が必要なのに `value(ref)` を使う．→ `cell(ref)`．
-- `range_values` が数式を評価すると思い込む．返るのはキャッシュ値だけ．
+- `range_values` が数式を評価すると思い込む．→ `compute: true` を渡す．
+- 大きな表を 1 セルずつ `set` する．→ `set_range` / `append_rows`．
+- シート名を変更して数式参照も自動更新されると思う．
 - `File` / `IO` / `eval` / `require` / ネットワークを使う．
 - `freeze` を使う．→ `freeze_panes`．
 - 複数の出力を stdout に出して，別ストリームになると思い込む．

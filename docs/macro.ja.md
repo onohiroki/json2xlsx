@@ -138,6 +138,11 @@ end
 | `col_width(col, width)` | 列幅を設定する |
 | `row_height(row, height)` | 行の高さを設定する |
 | `freeze_panes(row:, col:)` | 固定ペインを設定する |
+| `set_range(anchor, rows, **opts)` | 2 次元配列を `anchor` から書き込む |
+| `append_rows(rows, **opts)` | 使用範囲の下に A 列から行を追加する |
+| `rename_sheet(old, new)` | シート名を変更する |
+| `delete_sheet(name)` | シートを削除する |
+| `move_sheet(name, index)` | シートを 1 始まりの位置へ移動する |
 | `value(ref)` | セルの値（キャッシュ値）を読み取る |
 | `replace_ext(path, ext)` | ファイル名の拡張子を置き換える（例: `replace_ext("a.json", ".xlsx")` → `"a.xlsx"`） |
 
@@ -156,6 +161,39 @@ end
 | `border` / `border_color` | `border: :thin` | 罫線スタイルと色 |
 
 未知の書式オプションはエラーになります（typo の検出のため）．
+
+## 一括書き込み
+
+大きな表には `set_range` / `append_rows` を使います．`values` は行の配列の配列で，
+各セルはスカラーにします．
+
+```ruby
+set_range "A1", [["Name", "Score"], ["Alice", 10], ["Bob", 20]],
+          bold: true
+append_rows [["Carol", 30], ["Dave", 40]]
+```
+
+- `set_range(anchor, rows, **opts)` は `anchor` から書き込みます．`anchor` は
+  単一セル (`"B2"`) でも範囲 (`"B2:C4"`) でもよいです．範囲指定の場合，行数・列数が
+  範囲内に収まる必要があります．
+- `append_rows(rows, **opts)` は使用範囲の直下，A 列から書き込みます．
+- `set` の書式オプションは書き込む全セルに適用されます．
+- `nil` は値をクリアします．書式オプション付きなら書式だけのセルになります．
+- 1 回の書き込みは最大 100,000 セルです．
+
+## シート操作
+
+```ruby
+rename_sheet "Data", "Report"
+delete_sheet "Old"
+move_sheet "Report", 1
+```
+
+- シート名は大文字小文字を無視して照合します．`move_sheet` の位置は 1 始まりです．
+- 操作後はカレントシートが更新されます．カレントシートを削除した場合は次の残った
+  シートが選ばれ，シートがなければ未選択になります．
+- シート名の変更では数式参照やグラフの系列名に含まれる旧シート名は書き換えません．
+  必要に応じて手動で更新してください．
 
 ## シートの確認
 
@@ -197,8 +235,8 @@ puts sheet?("data")         # true
 
 | 関数 | 戻り値 |
 |------|--------|
-| `cell(ref)` | セル状態の Hash．セルが存在しなければ `nil` |
-| `range_values(range = nil)` | キャッシュ値の二次元 Array |
+| `cell(ref, compute: false)` | セル状態の Hash．セルが存在しなければ `nil` |
+| `range_values(range = nil, compute: false)` | キャッシュ値の二次元 Array |
 | `merges` | 結合範囲の Array |
 | `col_widths` | `{"col"=>"A", "width"=>20.0}` の Array |
 | `row_heights` | `{"row"=>1, "height"=>30.0}` の Array |
@@ -222,8 +260,8 @@ freeze_info     # {"row"=>2, "col"=>0}
 
 `range_values` は空セルを `nil` にした二次元配列を返し，Ruby の型を保持します．
 引数を省略するとカレントシートの使用範囲を返します．1 回の範囲は最大
-100,000 セルです．数式セルはキャッシュ値を返すため，数式を評価する場合は
-`current_json(compute: true)` を使います．
+100,000 セルです．数式セルはキャッシュ値を返します．評価が必要な場合は
+`cell` / `range_values` に `compute: true` を指定します．
 
 `merges` / `col_widths` / `row_heights` は明示的に設定されたレイアウトだけを
 返します．`freeze_info` は固定ペインがなければ `nil` です．
@@ -505,7 +543,8 @@ macro.rb
 - カレントワークブックは 1 つだけです．複数ブックの同時保持は未対応です．
 - `to_info` と従来の `rows` アクセサは未対応です．メモリ上で読む場合は
   `range_values` / `current_json` / `current_csv` / `current_sheet_info` を使います．
-- マクロ実行時点では数式は評価されません．各出力関数の `compute: true` で評価されます．
+- 数式は自動では評価されません．出力関数，`cell`，`range_values` の
+  `compute: true` で評価されます．シート名の変更では数式参照は書き換えられません．
 - `value(ref)` が返すセル値はスカラー（文字列・数値・真偽値・nil）です．
   構造化されたセルデータが必要なら `current_json` を使います．
 - 1 回の `style` / `border` で適用できる範囲は 100,000 セルまでです．
