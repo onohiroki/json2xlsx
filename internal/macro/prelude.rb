@@ -90,6 +90,32 @@ def self.sheet(name)
   }))
 end
 
+def self.rename_sheet(old_name, new_name)
+  __j2x_apply(JSON.generate({
+    "op" => "rename_sheet",
+    "old_name" => old_name.to_s,
+    "new_name" => new_name.to_s
+  }))
+  $j2x_sheet = current_sheet
+end
+
+def self.delete_sheet(name)
+  __j2x_apply(JSON.generate({
+    "op" => "delete_sheet",
+    "name" => name.to_s
+  }))
+  $j2x_sheet = current_sheet
+end
+
+def self.move_sheet(name, index)
+  __j2x_apply(JSON.generate({
+    "op" => "move_sheet",
+    "name" => name.to_s,
+    "index" => index
+  }))
+  $j2x_sheet = current_sheet
+end
+
 def self.__j2x_sheet_state
   JSON.parse(__j2x_apply(JSON.generate({"op" => "sheet_state"})))
 end
@@ -118,10 +144,11 @@ def self.sheet?(name)
 end
 
 # Return the full cell state, or nil when the cell does not exist.
-def self.cell(ref)
+def self.cell(ref, compute: false)
   raw = __j2x_apply(JSON.generate({
     "op" => "cell_info",
-    "ref" => ref.to_s
+    "ref" => ref.to_s,
+    "compute" => compute
   }))
   return nil if raw.nil?
   JSON.parse(raw)
@@ -129,10 +156,11 @@ end
 
 # Return a rectangular array of cached values for a range. With no range,
 # use the current sheet's used range.
-def self.range_values(range = nil)
+def self.range_values(range = nil, compute: false)
   __j2x_apply(JSON.generate({
     "op" => "range_values",
-    "range" => range && range.to_s
+    "range" => range && range.to_s,
+    "compute" => compute
   }))
 end
 
@@ -162,6 +190,25 @@ def self.set(ref, value = nil, **opts)
     "sheet" => $j2x_sheet,
     "ref" => ref.to_s,
     "value" => value,
+    "opts" => opts
+  }))
+end
+
+def self.set_range(anchor, values, **opts)
+  __j2x_apply(JSON.generate({
+    "op" => "set_range",
+    "sheet" => $j2x_sheet,
+    "range" => anchor.to_s,
+    "values" => values,
+    "opts" => opts
+  }))
+end
+
+def self.append_rows(values, **opts)
+  __j2x_apply(JSON.generate({
+    "op" => "append_rows",
+    "sheet" => $j2x_sheet,
+    "values" => values,
     "opts" => opts
   }))
 end

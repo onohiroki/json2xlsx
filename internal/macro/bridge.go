@@ -185,6 +185,48 @@ type sheetInfoOp struct {
 	Name string `json:"name"`
 }
 
+type setRangeOp struct {
+	opBase
+	Range  string          `json:"range"`
+	Values json.RawMessage `json:"values"`
+	Opts   styleOptions    `json:"opts"`
+}
+
+type appendRowsOp struct {
+	opBase
+	Values json.RawMessage `json:"values"`
+	Opts   styleOptions    `json:"opts"`
+}
+
+type renameSheetOp struct {
+	opBase
+	OldName string `json:"old_name"`
+	NewName string `json:"new_name"`
+}
+
+type deleteSheetOp struct {
+	opBase
+	Name string `json:"name"`
+}
+
+type moveSheetOp struct {
+	opBase
+	Name  string `json:"name"`
+	Index int    `json:"index"`
+}
+
+type cellInfoOp struct {
+	opBase
+	Ref     string `json:"ref"`
+	Compute bool   `json:"compute"`
+}
+
+type rangeValuesOp struct {
+	opBase
+	Range   string `json:"range"`
+	Compute bool   `json:"compute"`
+}
+
 type outputOptions struct {
 	Compute         bool   `json:"compute"`
 	AutoFit         bool   `json:"autofit"`
@@ -261,12 +303,52 @@ func (b *bridge) apply(_ context.Context, s *mrbvm.State, args []mrbvm.Value) (m
 		if err := b.selectSheet(op.Name); err != nil {
 			return b.raise(s, err)
 		}
+	case "rename_sheet":
+		var op renameSheetOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.renameSheet(op.OldName, op.NewName); err != nil {
+			return b.raise(s, err)
+		}
+	case "delete_sheet":
+		var op deleteSheetOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.deleteSheet(op.Name); err != nil {
+			return b.raise(s, err)
+		}
+	case "move_sheet":
+		var op moveSheetOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.moveSheet(op.Name, op.Index); err != nil {
+			return b.raise(s, err)
+		}
 	case "set":
 		var op setOp
 		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
 			return b.raise(s, err)
 		}
 		if err := b.set(op); err != nil {
+			return b.raise(s, err)
+		}
+	case "set_range":
+		var op setRangeOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.setRange(op); err != nil {
+			return b.raise(s, err)
+		}
+	case "append_rows":
+		var op appendRowsOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.appendRows(op); err != nil {
 			return b.raise(s, err)
 		}
 	case "formula":
@@ -380,21 +462,21 @@ func (b *bridge) apply(_ context.Context, s *mrbvm.State, args []mrbvm.Value) (m
 		}
 		return mrbvm.StringValue(state), nil
 	case "cell_info":
-		var op refOp
+		var op cellInfoOp
 		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
 			return b.raise(s, err)
 		}
-		value, err := b.cellInfo(op.Ref)
+		value, err := b.cellInfo(op.Ref, op.Compute)
 		if err != nil {
 			return b.raise(s, err)
 		}
 		return value, nil
 	case "range_values":
-		var op rangeOp
+		var op rangeValuesOp
 		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
 			return b.raise(s, err)
 		}
-		value, err := b.rangeValues(op.Range)
+		value, err := b.rangeValues(op.Range, op.Compute)
 		if err != nil {
 			return b.raise(s, err)
 		}
@@ -482,43 +564,6 @@ func (b *bridge) currentSheet() (*json2xlsx.Sheet, error) {
 		return nil, fmt.Errorf(`no sheet selected; call sheet("name") or load a workbook first`)
 	}
 	return &b.wb.Sheets[b.sheetIndex], nil
-}
-
-func (b *bridge) set(op setOp) error {
-	sh, err := b.currentSheet()
-	if err != nil {
-		return err
-	}
-	axis, err := normalizeAxis(op.Ref)
-	if err != nil {
-		return err
-	}
-	value, typ, clear, err := decodeCellValue(op.Value)
-	if err != nil {
-		return fmt.Errorf("cell %s: %w", axis, err)
-	}
-
-	cell, _ := b.lookupCell(sh, axis)
-	if clear {
-		if op.Opts.empty() {
-			delete(sh.Cells, axis)
-			clearRowValue(sh, axis)
-			return nil
-		}
-		cell.T = ""
-		cell.V = nil
-		cell.F = ""
-	} else {
-		cell.T = typ
-		cell.V = value
-		cell.F = ""
-	}
-
-	if err := b.applyStyle(&cell, op.Opts); err != nil {
-		return fmt.Errorf("cell %s: %w", axis, err)
-	}
-	storeCell(sh, axis, cell)
-	return nil
 }
 
 func (b *bridge) formula(op formulaOp) error {
