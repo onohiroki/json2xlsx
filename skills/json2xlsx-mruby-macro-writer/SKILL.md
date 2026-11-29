@@ -135,17 +135,51 @@ These return Ruby values and do not change the current workbook, selected sheet,
 | `current_sheet` | Current sheet name, or `nil` |
 | `current_sheet_info` | Hash with `name`, `index`, `rows`, `cols`, `cells`, and `empty` |
 | `sheet_names` | Array of all sheet names |
+| `sheet_info(name)` | Hash for the named sheet, or `nil` |
+| `sheet?(name)` | `true` when the sheet exists |
 
 ```ruby
 sheet "Data"
 puts current_sheet          # Data
 puts sheet_names.inspect    # ["Data", "Report"]
 puts current_sheet_info["rows"]
+puts sheet?("data")         # true
 ```
 
 - Use `sheet(name)` to switch the current sheet. It creates the sheet if it does not exist.
 - `load` selects the first sheet; `new_workbook` leaves no sheet selected.
 - `current_sheet_info["cells"]` counts value/formula cells; style-only cells affect `rows` / `cols` only.
+- `sheet_info` / `sheet?` are case-insensitive and do not change the current sheet.
+
+### Inspecting cells and layout
+
+| Function | Result |
+|---|---|
+| `cell(ref)` | Hash with `t` / `v` / `f` / `z` / `l` / `style`, or `nil` |
+| `range_values(range = nil)` | Rectangular array of cached values |
+| `merges` | Array of merged range strings |
+| `col_widths` | Array of `{"col", "width"}` |
+| `row_heights` | Array of `{"row", "height"}` |
+| `freeze_info` | `{"row", "col"}` or `nil` |
+
+```ruby
+set "A1", 10, num_fmt: "#,##0", bold: true
+cell("A1")["v"]                 # 10
+cell("A1")["z"]                 # "#,##0"
+cell("A1")["style"]["font"]["bold"]
+
+range_values("A1:C3")
+range_values                    # used range
+merges
+col_widths
+row_heights
+freeze_info
+```
+
+- `cell` returns `nil` for a missing cell; a style-only cell has `style` but no `v`.
+- `range_values` uses `nil` for empty cells, keeps Ruby types, and is limited to 100,000 cells.
+- `range_values` returns cached formula values; use `current_json(compute: true)` to evaluate formulas.
+- Layout getters return only explicitly set values.
 
 ### Reading the current sheet
 
@@ -370,6 +404,8 @@ The defaults are 3 seconds and 5,000,000 instructions for the whole macro.
 - Forgetting to call any `to_*` output function. `current_*` are readers, not outputs.
 - Calling `current_*` before selecting a sheet with `sheet` or `load`.
 - Expecting `current_json` to contain every sheet; use `workbook_json` for the whole workbook.
+- Using `value(ref)` when the formula or style is needed; use `cell(ref)`.
+- Expecting `range_values` to evaluate formulas; it returns cached values only.
 - Using `File`, `IO`, `eval`, `require`, or network access.
 - Using `freeze` instead of `freeze_panes`.
 - Writing multiple outputs to stdout and expecting separate streams.

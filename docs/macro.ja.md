@@ -166,6 +166,8 @@ end
 | `current_sheet` | カレントシート名の String．シート未選択なら `nil` |
 | `current_sheet_info` | カレントシートの情報を持つ Hash．未選択なら `nil` |
 | `sheet_names` | ワークブック内の全シート名を順番に並べた Array |
+| `sheet_info(name)` | 指定シートの情報を持つ Hash．存在しなければ `nil` |
+| `sheet?(name)` | シートが存在すれば `true` |
 
 ```ruby
 sheet "Report"
@@ -173,7 +175,13 @@ puts current_sheet          # Report
 puts sheet_names.inspect    # ["Report", "Data"]
 puts current_sheet_info.inspect
 # {"name"=>"Report", "index"=>1, "rows"=>8, "cols"=>5, "cells"=>40, "empty"=>false}
+
+puts sheet_info("Data")["name"]
+puts sheet?("data")         # true
 ```
+
+`sheet_info` / `sheet?` は大文字小文字を無視し，カレントシートを変更しません．
+`sheet_info(current_sheet)` は `current_sheet_info` と同じ形です．
 
 `current_sheet_info` のキー:
 
@@ -184,6 +192,41 @@ puts current_sheet_info.inspect
 - `empty`: 値・数式セルが 1 つもなければ `true`
 
 書式だけのセルは `rows` / `cols` に含まれますが，`cells` には数えません．
+
+## セルとレイアウトの確認
+
+| 関数 | 戻り値 |
+|------|--------|
+| `cell(ref)` | セル状態の Hash．セルが存在しなければ `nil` |
+| `range_values(range = nil)` | キャッシュ値の二次元 Array |
+| `merges` | 結合範囲の Array |
+| `col_widths` | `{"col"=>"A", "width"=>20.0}` の Array |
+| `row_heights` | `{"row"=>1, "height"=>30.0}` の Array |
+| `freeze_info` | `{"row"=>2, "col"=>0}` または `nil` |
+
+```ruby
+set "A1", 10, num_fmt: "#,##0", bold: true
+cell("A1")
+# {"t"=>"n", "v"=>10, "z"=>"#,##0",
+#  "style"=>{"font"=>{"bold"=>true}}}
+
+merges          # ["A1:B2"]
+col_widths      # [{"col"=>"A", "width"=>20.0}]
+row_heights     # [{"row"=>1, "height"=>30.0}]
+freeze_info     # {"row"=>2, "col"=>0}
+```
+
+`cell` は JSON のセル形式と同じ `t` / `v` / `f` / `z` / `l` に加えて，
+解決済みの `style` Hash を返します．書式だけのセルは `v` を持たず，
+存在しないセルは `nil` になります．
+
+`range_values` は空セルを `nil` にした二次元配列を返し，Ruby の型を保持します．
+引数を省略するとカレントシートの使用範囲を返します．1 回の範囲は最大
+100,000 セルです．数式セルはキャッシュ値を返すため，数式を評価する場合は
+`current_json(compute: true)` を使います．
+
+`merges` / `col_widths` / `row_heights` は明示的に設定されたレイアウトだけを
+返します．`freeze_info` は固定ペインがなければ `nil` です．
 
 ## カレントシートの読み取り
 
@@ -460,8 +503,8 @@ macro.rb
 
 - mruby 4.0.0 のサブセットです．未対応構文はコンパイル時にファイル名・行番号付きで失敗します．
 - カレントワークブックは 1 つだけです．複数ブックの同時保持は未対応です．
-- `to_info` と `rows` などの行読み取り API は未対応です．メモリ上で読む場合は
-  `current_json` / `current_csv` / `current_sheet_info` を使います．
+- `to_info` と従来の `rows` アクセサは未対応です．メモリ上で読む場合は
+  `range_values` / `current_json` / `current_csv` / `current_sheet_info` を使います．
 - マクロ実行時点では数式は評価されません．各出力関数の `compute: true` で評価されます．
 - `value(ref)` が返すセル値はスカラー（文字列・数値・真偽値・nil）です．
   構造化されたセルデータが必要なら `current_json` を使います．
