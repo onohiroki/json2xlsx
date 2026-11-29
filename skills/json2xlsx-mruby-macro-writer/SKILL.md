@@ -36,6 +36,7 @@ For plain SheetJS JSON or high-level `tables` JSON, use the
    - data for extraction: `read_json` / `read_csv` / `read_text`
 2. Write the workbook with `sheet`, `set`, `formula`, `style`, `border`, `merge`, `col_width`, `row_height`, and `freeze_panes`.
 3. Add at least one output call: `to_xlsx`, `to_json`, `to_md`, `to_html`, or `to_csv`.
+   `current_*` / `workbook_json` only read data and do not count as output.
 4. If possible, run the macro and inspect the generated files.
 5. Run the checklist at the end.
 
@@ -126,6 +127,52 @@ These return Ruby values and do not change the current workbook, selected sheet,
 - `path` may be `"-"` for stdin. Stdin is consumed and cannot be read twice.
 - A leading UTF-8 BOM is removed.
 - A single read is limited to 16MB; CSV is limited to 100,000 rows.
+
+### Inspecting sheets
+
+| Function | Result |
+|---|---|
+| `current_sheet` | Current sheet name, or `nil` |
+| `current_sheet_info` | Hash with `name`, `index`, `rows`, `cols`, `cells`, and `empty` |
+| `sheet_names` | Array of all sheet names |
+
+```ruby
+sheet "Data"
+puts current_sheet          # Data
+puts sheet_names.inspect    # ["Data", "Report"]
+puts current_sheet_info["rows"]
+```
+
+- Use `sheet(name)` to switch the current sheet. It creates the sheet if it does not exist.
+- `load` selects the first sheet; `new_workbook` leaves no sheet selected.
+- `current_sheet_info["cells"]` counts value/formula cells; style-only cells affect `rows` / `cols` only.
+
+### Reading the current sheet
+
+These return Ruby values and do not write to stdout or files.
+
+| Function | Result |
+|---|---|
+| `current_json(book: true, date_mode: :serial, compute: false)` | Hash for the current sheet |
+| `workbook_json(book: true, date_mode: :serial, compute: false)` | Hash for the whole workbook |
+| `current_csv(headers: false, range: nil, compute: false)` | Array of String arrays, or hashes with `headers: true` |
+| `current_md(mode: :f, first_row_header: false, compact: false, range: nil, compute: false)` | Markdown String |
+| `current_html(mode: :v, grid: false, range: nil, compute: false)` | HTML String |
+
+```ruby
+sheet "Data"
+json = current_json
+rows = current_csv(headers: true)
+markdown = current_md
+```
+
+- `current_*` use only the selected sheet. Call `sheet(name)` first.
+- `current_json` defaults to the `version` + `book` wrapper. Use `book: false` for the sheet object.
+- `workbook_json` matches `read_json` of a file written by `to_json` with the same options.
+- `current_json` omits charts; `workbook_json` preserves them.
+- In-memory JSON uses base64 images only.
+- CSV values are strings, like `read_csv`.
+- Empty sheets: `current_csv` returns `[]`; `current_md` / `current_html` return `""`.
 
 ### Editing
 
@@ -320,7 +367,9 @@ The defaults are 3 seconds and 5,000,000 instructions for the whole macro.
 - Using CSV strings as numbers. Convert with `.to_i` / `.to_f`.
 - Forgetting `compute: true` and expecting formula results in `to_xlsx` / `to_json` / `to_csv`.
 - Using `-i` / `-o` with `json2xlsx macro`.
-- Forgetting to call any `to_*` output function.
+- Forgetting to call any `to_*` output function. `current_*` are readers, not outputs.
+- Calling `current_*` before selecting a sheet with `sheet` or `load`.
+- Expecting `current_json` to contain every sheet; use `workbook_json` for the whole workbook.
 - Using `File`, `IO`, `eval`, `require`, or network access.
 - Using `freeze` instead of `freeze_panes`.
 - Writing multiple outputs to stdout and expecting separate streams.
@@ -345,7 +394,8 @@ If a command runner is available:
 
 - Is the macro a complete runnable `.rb` file?
 - Does it read the intended workbook or data?
-- Does it write at least one output?
+- Does it write at least one `to_*` output?
+- Does it select a sheet before using `current_*`?
 - Are JSON keys accessed as strings?
 - Are CSV values converted to numbers where needed?
 - Is `compute: true` set when formula values are required?

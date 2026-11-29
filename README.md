@@ -125,6 +125,8 @@ For batch jobs, raise the limits with `--max-time` / `--max-instructions`.
 File IO defaults to the current directory; add `--allow-dir` for other directories
 (the current directory is not implicit when --allow-dir is specified).
 Use `read_json` / `read_csv` to read JSON / CSV as Ruby arrays and hashes and assign them to cells.
+Use `current_json` / `current_csv` / `current_md` / `current_html` to read the selected sheet in memory,
+`workbook_json` for the whole workbook, and `current_sheet` / `sheet_names` to inspect sheets.
 A skill for AI agents writing macros is in [skills/json2xlsx-mruby-macro-writer/](skills/json2xlsx-mruby-macro-writer/).
 See [docs/macro.md](docs/macro.md) for the full DSL and file IO details.
 

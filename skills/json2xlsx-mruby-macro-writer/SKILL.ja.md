@@ -36,6 +36,7 @@ description: json2xlsx の macro コマンド用に，ワークブックの読�
    - 抽出用データ: `read_json` / `read_csv` / `read_text`
 2. `sheet` / `set` / `formula` / `style` / `border` / `merge` / `col_width` / `row_height` / `freeze_panes` でワークブックを組み立てる．
 3. `to_xlsx` / `to_json` / `to_md` / `to_html` / `to_csv` の出力を 1 つ以上入れる．
+   `current_*` / `workbook_json` は読み取り専用で，出力には数えない．
 4. 可能なら実行して生成物を確認する．
 5. 最後にチェックリストを確認する．
 
@@ -126,6 +127,52 @@ to_xlsx "data.xlsx"
 - `path` に `"-"` を指定すると stdin．stdin は読み切りで，複数回は使えない．
 - 先頭の UTF-8 BOM は除去する．
 - 1 回の読み込みは 16MB，CSV は 10 万行まで．
+
+### シートの確認
+
+| 関数 | 戻り値 |
+|---|---|
+| `current_sheet` | カレントシート名，未選択なら `nil` |
+| `current_sheet_info` | `name` / `index` / `rows` / `cols` / `cells` / `empty` を持つ Hash |
+| `sheet_names` | 全シート名の Array |
+
+```ruby
+sheet "Data"
+puts current_sheet          # Data
+puts sheet_names.inspect    # ["Data", "Report"]
+puts current_sheet_info["rows"]
+```
+
+- シートの切り替えは `sheet(name)`．存在しなければ作成する．
+- `load` は先頭シートを選択する．`new_workbook` 後はシート未選択．
+- `current_sheet_info["cells"]` は値・数式セルの数．書式だけのセルは `rows` / `cols` にだけ影響する．
+
+### カレントシートの読み取り
+
+Ruby の値を返すだけで，stdout やファイルには書き出さない．
+
+| 関数 | 戻り値 |
+|---|---|
+| `current_json(book: true, date_mode: :serial, compute: false)` | カレントシートの Hash |
+| `workbook_json(book: true, date_mode: :serial, compute: false)` | ワークブック全体の Hash |
+| `current_csv(headers: false, range: nil, compute: false)` | 文字列配列の配列，`headers: true` で Hash 配列 |
+| `current_md(mode: :f, first_row_header: false, compact: false, range: nil, compute: false)` | Markdown の String |
+| `current_html(mode: :v, grid: false, range: nil, compute: false)` | HTML の String |
+
+```ruby
+sheet "Data"
+json = current_json
+rows = current_csv(headers: true)
+markdown = current_md
+```
+
+- `current_*` はカレントシートだけを対象にする．先に `sheet(name)` で選択する．
+- `current_json` の既定は `version` + `book` ラッパー．シート単体にするには `book: false`．
+- `workbook_json` は同じオプションの `to_json` を `read_json` した値と同じになる．
+- `current_json` はグラフを含まない．`workbook_json` は含む．
+- メモリ上の JSON は画像を base64 にする．
+- CSV の値は `read_csv` と同じく文字列．
+- 空シートでは `current_csv` は `[]`，`current_md` / `current_html` は `""`．
 
 ### 編集
 
@@ -320,7 +367,9 @@ json2xlsx macro batch.rb --max-time 30s --max-instructions 20000000
 - CSV の文字列を数値として使う．→ `.to_i` / `.to_f`．
 - `compute: true` を忘れて，`to_xlsx` / `to_json` / `to_csv` に数式結果が出ないと期待する．
 - `json2xlsx macro` に `-i` / `-o` を付ける．
-- `to_*` の出力呼び出しを忘れる．
+- `to_*` の出力呼び出しを忘れる．`current_*` は出力ではない．
+- `sheet` / `load` でシートを選ぶ前に `current_*` を呼ぶ．
+- `current_json` に全シートが入ると思い込む．全体は `workbook_json`．
 - `File` / `IO` / `eval` / `require` / ネットワークを使う．
 - `freeze` を使う．→ `freeze_panes`．
 - 複数の出力を stdout に出して，別ストリームになると思い込む．
@@ -345,7 +394,8 @@ json2xlsx macro batch.rb --max-time 30s --max-instructions 20000000
 
 - 完全に実行可能な `.rb` になっているか？
 - 意図したワークブックまたはデータを読んでいるか？
-- 出力を 1 つ以上書いているか？
+- `to_*` の出力を 1 つ以上書いているか？
+- `current_*` を使う前にシートを選択しているか？
 - JSON のキーを文字列でアクセスしているか？
 - CSV の数値を必要に応じて変換しているか？
 - 数式の値が必要なときに `compute: true` を付けているか？
