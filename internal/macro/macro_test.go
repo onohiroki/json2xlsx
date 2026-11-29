@@ -1060,13 +1060,15 @@ set "A1", "x"
 set "A2", "y"
 set "B1", "z"
 hide_rows 2
+hide_rows 6
 hide_cols "B"
+hide_cols "D"
 to_xlsx "out.xlsx"
 load "out.xlsx"
-row = row_heights.find { |r| r["row"] == 2 }
-puts row["hidden"]
-col = col_widths.find { |c| c["col"] == "B" }
-puts col["hidden"]
+puts row_heights.find { |r| r["row"] == 2 }["hidden"]
+puts row_heights.find { |r| r["row"] == 6 }["hidden"]
+puts col_widths.find { |c| c["col"] == "B" }["hidden"]
+puts col_widths.find { |c| c["col"] == "D" }["hidden"]
 `
 	var stderr bytes.Buffer
 	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
@@ -1075,7 +1077,7 @@ puts col["hidden"]
 	if err != nil {
 		t.Fatalf("RunSource: %v", err)
 	}
-	want := "true\ntrue"
+	want := "true\ntrue\ntrue\ntrue"
 	if got := strings.TrimSpace(stderr.String()); got != want {
 		t.Errorf("hidden roundtrip = %q, want %q", got, want)
 	}
