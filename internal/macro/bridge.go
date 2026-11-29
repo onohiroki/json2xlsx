@@ -176,6 +176,15 @@ type sheetStateOp struct {
 	opBase
 }
 
+type layoutOp struct {
+	opBase
+}
+
+type sheetInfoOp struct {
+	opBase
+	Name string `json:"name"`
+}
+
 type outputOptions struct {
 	Compute         bool   `json:"compute"`
 	AutoFit         bool   `json:"autofit"`
@@ -370,6 +379,46 @@ func (b *bridge) apply(_ context.Context, s *mrbvm.State, args []mrbvm.Value) (m
 			return b.raise(s, err)
 		}
 		return mrbvm.StringValue(state), nil
+	case "cell_info":
+		var op refOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		value, err := b.cellInfo(op.Ref)
+		if err != nil {
+			return b.raise(s, err)
+		}
+		return value, nil
+	case "range_values":
+		var op rangeOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		value, err := b.rangeValues(op.Range)
+		if err != nil {
+			return b.raise(s, err)
+		}
+		return value, nil
+	case "layout":
+		var op layoutOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		value, err := b.layoutJSON()
+		if err != nil {
+			return b.raise(s, err)
+		}
+		return mrbvm.StringValue(value), nil
+	case "sheet_info":
+		var op sheetInfoOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		value, err := b.sheetInfoJSON(op.Name)
+		if err != nil {
+			return b.raise(s, err)
+		}
+		return mrbvm.StringValue(value), nil
 	default:
 		return b.raise(s, fmt.Errorf("unknown macro operation %q", env.Op))
 	}

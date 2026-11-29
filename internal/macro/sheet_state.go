@@ -2,6 +2,7 @@ package macro
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/onohiroki/json2xlsx/internal/json2xlsx"
 	"github.com/xuri/excelize/v2"
@@ -33,16 +34,9 @@ func (b *bridge) sheetStateJSON() (string, error) {
 	state := sheetStatePayload{Sheets: names}
 	if b.sheetIndex >= 0 && b.sheetIndex < len(b.wb.Sheets) {
 		name := names[b.sheetIndex]
-		rows, cols, cells := inspectSheet(b.wb.Sheets[b.sheetIndex])
+		info := sheetInfoAt(b.wb.Sheets[b.sheetIndex], b.sheetIndex)
 		state.Current = &name
-		state.Info = &sheetInfo{
-			Name:  name,
-			Index: b.sheetIndex + 1,
-			Rows:  rows,
-			Cols:  cols,
-			Cells: cells,
-			Empty: cells == 0,
-		}
+		state.Info = &info
 	}
 
 	data, err := json.Marshal(state)
@@ -50,6 +44,32 @@ func (b *bridge) sheetStateJSON() (string, error) {
 		return "", err
 	}
 	return string(data), nil
+}
+
+func sheetInfoAt(sh json2xlsx.Sheet, index int) sheetInfo {
+	rows, cols, cells := inspectSheet(sh)
+	return sheetInfo{
+		Name:  json2xlsx.EffectiveSheetName(sh, index),
+		Index: index + 1,
+		Rows:  rows,
+		Cols:  cols,
+		Cells: cells,
+		Empty: cells == 0,
+	}
+}
+
+// findSheetByName matches explicit and effective sheet names case-insensitively.
+func (b *bridge) findSheetByName(name string) (json2xlsx.Sheet, int, bool) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return json2xlsx.Sheet{}, 0, false
+	}
+	for i := range b.wb.Sheets {
+		if strings.EqualFold(json2xlsx.EffectiveSheetName(b.wb.Sheets[i], i), name) {
+			return b.wb.Sheets[i], i, true
+		}
+	}
+	return json2xlsx.Sheet{}, 0, false
 }
 
 func inspectSheet(sh json2xlsx.Sheet) (rows, cols, cells int) {
