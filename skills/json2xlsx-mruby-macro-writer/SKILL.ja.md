@@ -223,9 +223,21 @@ markdown = current_md
 | `freeze_panes(row:, col:)` | 固定ペインを設定する |
 | `set_range(anchor, rows, **opts)` | 2 次元配列をアンカーから書き込む |
 | `append_rows(rows, **opts)` | 使用範囲の下に A 列から行を追加する |
+| `link(ref, target, tooltip: nil)` | ハイパーリンクを設定する |
+| `unlink(ref)` | ハイパーリンクを解除する |
+| `clear_range(range, mode:)` | 値・書式・両方をクリアする |
+| `unmerge(range)` | 交差する結合を解除する |
+| `copy_range(from, to)` | 値・数式・書式・リンクをコピーする |
+| `insert_rows(at, count)` / `delete_rows(at, count)` | 行を挿入・削除する |
+| `insert_cols(col, count)` / `delete_cols(col, count)` | 列を挿入・削除する |
+| `hide_rows(from, to, hidden:)` / `hide_cols(from, to, hidden:)` | 行・列を非表示／表示する |
 | `rename_sheet(old, new)` | シート名を変更する |
 | `delete_sheet(name)` | シートを削除する |
 | `move_sheet(name, index)` | シートを 1 始まりの位置へ移動する |
+| `add_table(range, **opts)` / `remove_table(name)` / `tables` | テーブルを管理する |
+| `add_conditional_format(range, rules)` / `remove_conditional_formats(range)` / `conditional_formats` | 条件付き書式を管理する |
+| `add_chart(type, **opts)` / `remove_chart(id)` / `charts` | グラフを管理する |
+| `write_text(path, text)` | 任意テキストを書き出す |
 | `value(ref)` | セルのキャッシュ値を読み取る |
 | `replace_ext(path, ext)` | 最後の拡張子を置き換える |
 
@@ -252,6 +264,66 @@ markdown = current_md
 - `freeze` ではなく `freeze_panes` を使う．
 - 未知の書式オプションはエラーになる．存在しないオプション名を書かない．
 - シート名は 31 文字以内．`[]:*?/\` は使えない．
+
+### リンクと範囲編集
+
+```ruby
+link "A1", "https://example.com", tooltip: "Example"
+unlink "A1"
+write_text "notes.txt", text
+
+clear_range "A1:C10"                 # 値・書式・リンク
+clear_range "A1:C10", mode: :values
+clear_range "A1:C10", mode: :styles
+unmerge "A1:B2"
+copy_range "A1:C10", "E1"
+```
+
+- `copy_range` は値・数式・書式・リンクをコピーし，コピー元の空セルでコピー先もクリアする．
+- `clear_range` / `copy_range` は最大 100,000 セル．
+- `write_text` は `--allow-dir` の制約下．`"-"` で stdout．
+- `unmerge` は交差する結合を解除する．
+
+### 行・列操作
+
+```ruby
+insert_rows 5, 2
+delete_rows 10, 1
+insert_cols "C", 1
+delete_cols "D", 1
+hide_rows 3, 5
+hide_cols "B", "D"
+```
+
+- 行は 1 始まり，列は列記号．
+- 数式・グラフ参照は書き換えない．数式やグラフがある場合は `force: true` が必要．
+- 非表示フラグは XLSX に保存・復元される．
+
+### テーブル・条件付き書式・グラフ
+
+```ruby
+add_table "A1:C10", name: "Sales", style: "TableStyleMedium2"
+remove_table "Sales"
+tables
+
+add_conditional_format "A1:A10", {
+  "type" => "cell", "criteria" => ">", "value" => "5",
+  "style" => {"fill" => {"type" => "pattern", "pattern" => 1, "color" => ["FFC7CE"]}}
+}
+conditional_formats
+remove_conditional_formats "A1:A10"
+
+add_chart "bar", anchor: "D2", cat: "A2:A5", val: "B2:B5", title: "Sales"
+charts
+remove_chart "chart1"
+```
+
+- テーブル名は省略時 `Table1`, `Table2` ...．範囲は重複不可．
+- 条件付き書式の `criteria` は `">"` などの Excel 形式と `greaterThan` などの別名を受け付ける．
+  カラースケール以外は `style` が必要．
+- グラフ種類: `col` / `bar` / `line` / `area` / `pie` / `doughnut` / `scatter` / `radar`．
+- シート名を含まない系列範囲にはカレントシート名を付与する．
+- `tables` / `conditional_formats` / `charts` はカレントシートの情報を返す．
 
 ### 一括書き込み
 
@@ -438,6 +510,8 @@ json2xlsx macro batch.rb --max-time 30s --max-instructions 20000000
 - `range_values` が数式を評価すると思い込む．→ `compute: true` を渡す．
 - 大きな表を 1 セルずつ `set` する．→ `set_range` / `append_rows`．
 - シート名を変更して数式参照も自動更新されると思う．
+- 数式やグラフがあるブックで `force: true` なしに行・列を挿入・削除する．
+- カラースケール以外の条件付き書式に `style` を付け忘れる．
 - `File` / `IO` / `eval` / `require` / ネットワークを使う．
 - `freeze` を使う．→ `freeze_panes`．
 - 複数の出力を stdout に出して，別ストリームになると思い込む．

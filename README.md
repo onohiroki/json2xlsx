@@ -127,8 +127,10 @@ File IO defaults to the current directory; add `--allow-dir` for other directori
 Use `read_json` / `read_csv` to read JSON / CSV as Ruby arrays and hashes and assign them to cells.
 Use `current_json` / `current_csv` / `current_md` / `current_html` to read the selected sheet in memory,
 `workbook_json` for the whole workbook, and `current_sheet` / `sheet_names` / `cell` / `range_values`
-to inspect sheets, cells, and layout. Use `set_range` / `append_rows` for bulk writes and
-`rename_sheet` / `delete_sheet` / `move_sheet` for sheet management.
+to inspect sheets, cells, and layout. Use `set_range` / `append_rows` for bulk writes,
+`rename_sheet` / `delete_sheet` / `move_sheet` for sheet management, and
+`insert_rows` / `insert_cols` / `hide_rows` / `hide_cols` for structural edits.
+Hyperlinks, tables, conditional formats, and charts are also available.
 A skill for AI agents writing macros is in [skills/json2xlsx-mruby-macro-writer/](skills/json2xlsx-mruby-macro-writer/).
 See [docs/macro.md](docs/macro.md) for the full DSL and file IO details.
 

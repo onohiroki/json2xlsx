@@ -223,9 +223,21 @@ markdown = current_md
 | `freeze_panes(row:, col:)` | Freeze panes |
 | `set_range(anchor, rows, **opts)` | Write a 2D array from an anchor cell or range |
 | `append_rows(rows, **opts)` | Append rows at column A below the used range |
+| `link(ref, target, tooltip: nil)` | Add a hyperlink |
+| `unlink(ref)` | Remove a hyperlink |
+| `clear_range(range, mode:)` | Clear values, styles, or both |
+| `unmerge(range)` | Remove intersecting merges |
+| `copy_range(from, to)` | Copy values, formulas, styles, and links |
+| `insert_rows(at, count)` / `delete_rows(at, count)` | Insert or delete rows |
+| `insert_cols(col, count)` / `delete_cols(col, count)` | Insert or delete columns |
+| `hide_rows(from, to, hidden:)` / `hide_cols(from, to, hidden:)` | Hide or show rows / columns |
 | `rename_sheet(old, new)` | Rename a sheet |
 | `delete_sheet(name)` | Delete a sheet |
 | `move_sheet(name, index)` | Move a sheet to a 1-based position |
+| `add_table(range, **opts)` / `remove_table(name)` / `tables` | Manage tables |
+| `add_conditional_format(range, rules)` / `remove_conditional_formats(range)` / `conditional_formats` | Manage conditional formats |
+| `add_chart(type, **opts)` / `remove_chart(id)` / `charts` | Manage charts |
+| `write_text(path, text)` | Write arbitrary text |
 | `value(ref)` | Read a cell's cached value |
 | `replace_ext(path, ext)` | Replace the last file extension |
 
@@ -252,6 +264,65 @@ Rules:
 - Use `freeze_panes`, not `freeze`.
 - Unknown formatting options are errors. Do not invent option names.
 - Sheet names are limited to 31 characters and must not contain `[]:*?/\`.
+
+### Links and range edits
+
+```ruby
+link "A1", "https://example.com", tooltip: "Example"
+unlink "A1"
+write_text "notes.txt", text
+
+clear_range "A1:C10"                 # values, styles, and links
+clear_range "A1:C10", mode: :values
+clear_range "A1:C10", mode: :styles
+unmerge "A1:B2"
+copy_range "A1:C10", "E1"
+```
+
+- `copy_range` copies values, formulas, styles, and links; source blanks clear the destination.
+- `clear_range` and `copy_range` are limited to 100,000 cells.
+- `write_text` follows `--allow-dir`; `"-"` writes to stdout.
+- `unmerge` removes any merge that intersects the range.
+
+### Row and column operations
+
+```ruby
+insert_rows 5, 2
+delete_rows 10, 1
+insert_cols "C", 1
+delete_cols "D", 1
+hide_rows 3, 5
+hide_cols "B", "D"
+```
+
+- Positions are 1-based for rows; columns use letters.
+- Formulas and chart references are not rewritten. Pass `force: true` when formulas or charts exist.
+- Hidden flags round-trip through XLSX.
+
+### Tables, conditional formats, and charts
+
+```ruby
+add_table "A1:C10", name: "Sales", style: "TableStyleMedium2"
+remove_table "Sales"
+tables
+
+add_conditional_format "A1:A10", {
+  "type" => "cell", "criteria" => ">", "value" => "5",
+  "style" => {"fill" => {"type" => "pattern", "pattern" => 1, "color" => ["FFC7CE"]}}
+}
+conditional_formats
+remove_conditional_formats "A1:A10"
+
+add_chart "bar", anchor: "D2", cat: "A2:A5", val: "B2:B5", title: "Sales"
+charts
+remove_chart "chart1"
+```
+
+- Table names default to `Table1`, `Table2`, ...; ranges cannot overlap.
+- Conditional format criteria accept Excel forms (`">"`) and aliases (`greaterThan`); non-color-scale rules need `style`.
+- Chart types: `col`, `bar`, `line`, `area`, `pie`, `doughnut`, `scatter`, `radar`.
+- Series ranges without `!` are qualified with the current sheet.
+- `tables` / `conditional_formats` / `charts` describe the current sheet.
 
 ### Bulk writing
 
@@ -438,6 +509,8 @@ The defaults are 3 seconds and 5,000,000 instructions for the whole macro.
 - Expecting `range_values` to evaluate formulas; pass `compute: true`.
 - Writing large tables with one `set` per cell; use `set_range` / `append_rows`.
 - Renaming a sheet and expecting formula references to update automatically.
+- Inserting/deleting rows or columns in a workbook with formulas/charts without `force: true`.
+- Adding a non-color-scale conditional format without `style`.
 - Using `File`, `IO`, `eval`, `require`, or network access.
 - Using `freeze` instead of `freeze_panes`.
 - Writing multiple outputs to stdout and expecting separate streams.
