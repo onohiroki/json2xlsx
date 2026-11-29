@@ -939,6 +939,410 @@ func TestRunSourceSetRangeErrors(t *testing.T) {
 	}
 }
 
+func TestRunSourceInsertDeleteRowsAndCols(t *testing.T) {
+	src := `
+new_workbook
+sheet "S"
+set "A1", "a1"
+set "A2", "a2"
+set "B1", "b1"
+set "B2", "b2"
+merge "A1:A2"
+
+insert_rows 2, 1
+puts cell("A1")["v"]
+puts cell("A3")["v"]
+puts cell("A2").nil?
+puts merges.join(",")
+
+delete_rows 2, 1
+puts cell("A2")["v"]
+puts merges.join(",")
+
+insert_cols "B", 1
+puts cell("C1")["v"]
+puts cell("B1").nil?
+
+delete_cols "B", 1
+puts cell("B1")["v"]
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "a1\na2\ntrue\nA1:A3\na2\nA1:A2\nb1\ntrue\nb1"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("row/col output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceRowInsertRequiresForce(t *testing.T) {
+	src := `
+new_workbook
+sheet "S"
+set "A1", 1
+formula "B1", "A1*2"
+insert_rows 2, 1
+`
+	err := runTestMacro(t, src, emptyWorkbook(), Options{})
+	if err == nil || !strings.Contains(err.Error(), "pass force: true") {
+		t.Fatalf("error = %v, want force recommendation", err)
+	}
+}
+
+func TestRunSourceRowInsertWithForce(t *testing.T) {
+	src := `
+new_workbook
+sheet "S"
+set "A1", 1
+formula "B1", "A1*2"
+insert_rows 2, 1, force: true
+puts cell("B1")["f"]
+puts cell("B2").nil?
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	output := stderr.String()
+	if !strings.Contains(output, "formula and chart references are not adjusted") {
+		t.Errorf("missing force warning: %q", output)
+	}
+	if !strings.Contains(output, "A1*2\ntrue") {
+		t.Errorf("output = %q, want formula and blank row", output)
+	}
+}
+
+func TestRunSourceHideRowsAndCols(t *testing.T) {
+	src := `
+new_workbook
+sheet "S"
+set "A1", "x"
+set "A2", "y"
+set "B1", "z"
+hide_rows 2
+row = row_heights.find { |r| r["row"] == 2 }
+puts row["hidden"]
+hide_rows 2, hidden: false
+puts row_heights.find { |r| r["row"] == 2 }.nil?
+
+hide_cols "B"
+col = col_widths.find { |c| c["col"] == "B" }
+puts col["hidden"]
+hide_cols "B", hidden: false
+puts col_widths.find { |c| c["col"] == "B" }.nil?
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "true\ntrue\ntrue\ntrue"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("hide output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceHiddenRowsColsRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	src := `
+new_workbook
+sheet "S"
+set "A1", "x"
+set "A2", "y"
+set "B1", "z"
+hide_rows 2
+hide_cols "B"
+to_xlsx "out.xlsx"
+load "out.xlsx"
+row = row_heights.find { |r| r["row"] == 2 }
+puts row["hidden"]
+col = col_widths.find { |c| c["col"] == "B" }
+puts col["hidden"]
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr, WorkDir: dir,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "true\ntrue"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("hidden roundtrip = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceTables(t *testing.T) {
+	src := `
+new_workbook
+sheet "S"
+set_range "A1", [["Name", "Score"], ["Alice", 10], ["Bob", 20]]
+add_table "A1:B3", name: "Sales"
+puts tables.length
+puts tables[0]["name"]
+puts tables[0]["range"]
+remove_table "sales"
+puts tables.length
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "1\nSales\nA1:B3\n0"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("table output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceConditionalFormats(t *testing.T) {
+	src := `
+new_workbook
+sheet "S"
+set_range "A1", [["Score"], [5], [10]]
+add_conditional_format "A2:A3", {
+  "type" => "cell",
+  "criteria" => "greaterThan",
+  "value" => "5",
+  "style" => {"fill" => {"type" => "pattern", "pattern" => 1, "color" => ["FFC7CE"]}}
+}
+puts conditional_formats.length
+puts conditional_formats[0]["range"]
+puts conditional_formats[0]["rules"][0]["criteria"]
+remove_conditional_formats "A2:A3"
+puts conditional_formats.length
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "1\nA2:A3\ngreater than\n0"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("conditional format output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceCharts(t *testing.T) {
+	src := `
+new_workbook
+sheet "Data"
+set_range "A1", [["Month", "Sales"], ["Jan", 10], ["Feb", 20]]
+add_chart "bar", anchor: "D2", cat: "A2:A3", val: "B2:B3",
+          title: "Sales", name: "2026"
+puts charts.length
+puts charts[0]["ct"]
+puts charts[0]["anchor"]
+puts charts[0]["ser"][0]["name"]
+puts charts[0]["ser"][0]["cat"]
+remove_chart "chart1"
+puts charts.length
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "1\nbar\nD2\n2026\n'Data'!A2:A3\n0"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("chart output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceFeatureRangesShift(t *testing.T) {
+	src := `
+new_workbook
+sheet "Data"
+set_range "A1", [["Month", "Sales"], ["Jan", 10], ["Feb", 20]]
+add_table "A1:B3", name: "Sales"
+add_conditional_format "A2:A3", {
+  "type" => "cell", "criteria" => "greaterThan", "value" => "5",
+  "style" => {"fill" => {"type" => "pattern", "pattern" => 1, "color" => ["FFC7CE"]}}
+}
+add_chart "bar", anchor: "D2", cat: "A2:A3", val: "B2:B3"
+
+insert_rows 2, 1, force: true
+puts tables[0]["range"]
+puts conditional_formats[0]["range"]
+puts charts[0]["anchor"]
+
+delete_rows 2, 1, force: true
+puts tables[0]["range"]
+puts conditional_formats[0]["range"]
+puts charts[0]["anchor"]
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	output := stderr.String()
+	for _, want := range []string{
+		"A1:B4", "A3:A4", "D3",
+		"A1:B3", "A2:A3", "D2",
+	} {
+		if !strings.Contains(output, want) {
+			t.Errorf("output = %q, missing %q", output, want)
+		}
+	}
+}
+
+func TestRunSourceFeatureRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	src := `
+new_workbook
+sheet "Data"
+set_range "A1", [["Month", "Sales"], ["Jan", 10], ["Feb", 20]]
+add_table "A1:B3", name: "Sales"
+add_conditional_format "A2:A3", {
+  "type" => "cell", "criteria" => "greaterThan", "value" => "5",
+  "style" => {"fill" => {"type" => "pattern", "pattern" => 1, "color" => ["FFC7CE"]}}
+}
+add_chart "bar", anchor: "D2", cat: "A2:A3", val: "B2:B3", title: "Sales"
+to_xlsx "out.xlsx"
+load "out.xlsx"
+puts tables.length
+puts conditional_formats.length
+puts charts.length
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr, WorkDir: dir,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "1\n1\n1"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("feature roundtrip = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceLinkAndUnlink(t *testing.T) {
+	src := `
+new_workbook
+sheet "S"
+set "A1", "site"
+link "A1", "https://example.com", tooltip: "Example"
+puts cell("A1")["v"]
+puts cell("A1")["l"]["target"]
+puts cell("A1")["l"]["tooltip"]
+link "B2", "https://example.org"
+puts cell("B2")["l"]
+unlink "A1"
+puts cell("A1")["l"].nil?
+puts cell("A1")["v"]
+unlink "B2"
+puts cell("B2").nil?
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "site\nhttps://example.com\nExample\nhttps://example.org\ntrue\nsite\ntrue"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("link output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceWriteText(t *testing.T) {
+	dir := t.TempDir()
+	src := `write_text "note.txt", "hello"`
+	if err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: io.Discard, WorkDir: dir,
+	}); err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "note.txt"))
+	if err != nil {
+		t.Fatalf("read note.txt: %v", err)
+	}
+	if string(data) != "hello" {
+		t.Errorf("note.txt = %q, want hello", data)
+	}
+
+	err = RunSource(context.Background(), "test_macro.rb", []byte(`write_text "../outside.txt", "x"`), nil, Options{
+		Stdout: io.Discard, Stderr: io.Discard, WorkDir: dir,
+	})
+	if err == nil || !strings.Contains(err.Error(), "outside the allowed directories") {
+		t.Fatalf("error = %v, want path rejection", err)
+	}
+}
+
+func TestRunSourceClearAndCopyRange(t *testing.T) {
+	src := `
+new_workbook
+sheet "S"
+set "A1", "x", bold: true
+link "A1", "https://example.com"
+set "B1", "y", italic: true
+merge "A1:B1"
+
+clear_range "A1", mode: :values
+puts cell("A1")["v"].nil?
+puts cell("A1")["style"]["font"]["bold"]
+puts cell("A1")["l"]
+
+clear_range "A1", mode: :styles
+puts cell("A1")["style"].nil?
+puts cell("A1")["l"]
+
+clear_range "A1"
+puts cell("A1").nil?
+unmerge "A1"
+puts merges.length
+
+set "C1", "src", bold: true
+link "C1", "https://example.org"
+copy_range "C1", "E1"
+puts cell("E1")["v"]
+puts cell("E1")["style"]["font"]["bold"]
+puts cell("E1")["l"]
+
+set "F1", 5
+copy_range "D2", "F1"
+puts cell("F1").nil?
+`
+	var stderr bytes.Buffer
+	err := RunSource(context.Background(), "test_macro.rb", []byte(src), nil, Options{
+		Stdout: io.Discard, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("RunSource: %v", err)
+	}
+	want := "true\ntrue\nhttps://example.com\ntrue\nhttps://example.com\ntrue\n0\nsrc\ntrue\nhttps://example.org\ntrue"
+	if got := strings.TrimSpace(stderr.String()); got != want {
+		t.Errorf("clear/copy output = %q, want %q", got, want)
+	}
+}
+
+func TestRunSourceCopyRangeError(t *testing.T) {
+	err := runTestMacro(t, "new_workbook\nsheet \"S\"\ncopy_range \"A1:B1\", \"C1:D2\"", emptyWorkbook(), Options{})
+	if err == nil || !strings.Contains(err.Error(), "must match") {
+		t.Fatalf("error = %v, want size mismatch", err)
+	}
+}
+
 func TestRunSourceRenameCurrentSheet(t *testing.T) {
 	src := `
 new_workbook

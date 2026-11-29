@@ -145,8 +145,9 @@
     "col": {
       "type": "object",
       "properties": {
-        "col":   { "type": "string", "description": "列記号 (A, B, ...)" },
-        "width": { "type": "number", "description": "列幅" }
+        "col":    { "type": "string", "description": "列記号 (A, B, ...)" },
+        "width":  { "type": "number", "description": "列幅" },
+        "hidden": { "type": "boolean", "description": "列を非表示にする" }
       },
       "required": ["col", "width"],
       "additionalProperties": false
@@ -162,7 +163,8 @@
       "type": "object",
       "properties": {
         "row":    { "type": "integer", "description": "行番号 (1始まり)" },
-        "height": { "type": "number",  "description": "行高" }
+        "height": { "type": "number",  "description": "行高" },
+        "hidden": { "type": "boolean", "description": "行を非表示にする" }
       },
       "required": ["row", "height"],
       "additionalProperties": false

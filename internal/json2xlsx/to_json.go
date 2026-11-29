@@ -275,8 +275,16 @@ func extractSheet(f *excelize.File, name string, sc *styleCollector, opts ToJSON
 		if err != nil {
 			continue
 		}
+		visible, err := f.GetColVisible(name, colName)
+		if err != nil {
+			visible = true
+		}
+		info := ColInfo{Col: colName, Hidden: !visible}
 		if w > 0 && w != defaultColWidth {
-			sh.Cols = append(sh.Cols, ColInfo{Col: colName, Width: w})
+			info.Width = w
+		}
+		if info.Width > 0 || info.Hidden {
+			sh.Cols = append(sh.Cols, info)
 		}
 	}
 
@@ -293,10 +301,18 @@ func extractSheet(f *excelize.File, name string, sc *styleCollector, opts ToJSON
 		if err != nil {
 			continue
 		}
+		visible, err := f.GetRowVisible(name, r)
+		if err != nil {
+			visible = true
+		}
 		// excelize はデフォルト行高を返すため、明示設定されたかの判定は厳密にはできない。
 		// ここではデフォルト 15.0 と一致する場合スキップする簡易判定。
+		info := RowInfo{Row: r, Hidden: !visible}
 		if h > 0 && h != 15.0 {
-			sh.RowDims = append(sh.RowDims, RowInfo{Row: r, Height: h})
+			info.Height = h
+		}
+		if info.Height > 0 || info.Hidden {
+			sh.RowDims = append(sh.RowDims, info)
 		}
 	}
 

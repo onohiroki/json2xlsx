@@ -142,28 +142,42 @@ func writeSheet(f *excelize.File, name string, sh Sheet, styleMap map[int]int, s
 	}
 
 	for _, c := range sh.Cols {
-		if c.Col == "" || c.Width <= 0 {
+		if c.Col == "" {
 			continue
 		}
-		w := c.Width
-		if w > 255 {
-			w = 255
+		if c.Width > 0 {
+			w := c.Width
+			if w > 255 {
+				w = 255
+			}
+			if err := f.SetColWidth(name, c.Col, c.Col, w); err != nil {
+				return err
+			}
 		}
-		if err := f.SetColWidth(name, c.Col, c.Col, w); err != nil {
-			return err
+		if c.Hidden {
+			if err := f.SetColVisible(name, c.Col, false); err != nil {
+				return err
+			}
 		}
 	}
 
 	for _, rd := range sh.RowDims {
-		if rd.Row <= 0 || rd.Height <= 0 {
+		if rd.Row <= 0 {
 			continue
 		}
-		h := rd.Height
-		if h > 409 {
-			h = 409
+		if rd.Height > 0 {
+			h := rd.Height
+			if h > 409 {
+				h = 409
+			}
+			if err := f.SetRowHeight(name, rd.Row, h); err != nil {
+				return err
+			}
 		}
-		if err := f.SetRowHeight(name, rd.Row, h); err != nil {
-			return err
+		if rd.Hidden {
+			if err := f.SetRowVisible(name, rd.Row, false); err != nil {
+				return err
+			}
 		}
 	}
 

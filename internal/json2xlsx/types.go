@@ -96,14 +96,16 @@ type Style struct {
 
 // ColInfo は列幅指定。
 type ColInfo struct {
-	Col   string  `json:"col"`             // "A" など
-	Width float64 `json:"width"`
+	Col    string  `json:"col"`              // "A" など
+	Width  float64 `json:"width"`            // 0 の場合は既定幅
+	Hidden bool    `json:"hidden,omitempty"` // 非表示
 }
 
 // RowInfo は行高指定。
 type RowInfo struct {
-	Row    int     `json:"row"`            // 1 始まり
-	Height float64 `json:"height"`
+	Row    int     `json:"row"`              // 1 始まり
+	Height float64 `json:"height"`           // 0 の場合は既定高
+	Hidden bool    `json:"hidden,omitempty"` // 非表示
 }
 
 // Merge はマージセル指定。
