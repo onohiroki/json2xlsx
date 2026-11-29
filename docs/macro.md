@@ -144,9 +144,21 @@ end
 | `freeze_panes(row:, col:)` | Freeze panes |
 | `set_range(anchor, rows, **opts)` | Write a two-dimensional array starting at `anchor` |
 | `append_rows(rows, **opts)` | Append rows at column A below the used range |
+| `link(ref, target, tooltip: nil)` | Add a hyperlink |
+| `unlink(ref)` | Remove a hyperlink |
+| `clear_range(range, mode:)` | Clear values, styles, or both |
+| `unmerge(range)` | Remove intersecting merged ranges |
+| `copy_range(from, to)` | Copy values, formulas, styles, and links |
+| `insert_rows(at, count)` / `delete_rows(at, count)` | Insert or delete rows |
+| `insert_cols(col, count)` / `delete_cols(col, count)` | Insert or delete columns |
+| `hide_rows(from, to, hidden:)` / `hide_cols(from, to, hidden:)` | Hide or show rows / columns |
 | `rename_sheet(old, new)` | Rename a sheet |
 | `delete_sheet(name)` | Delete a sheet |
 | `move_sheet(name, index)` | Move a sheet to a 1-based position |
+| `add_table(range, **opts)` / `remove_table(name)` / `tables` | Manage structured tables |
+| `add_conditional_format(range, rules)` / `remove_conditional_formats(range)` / `conditional_formats` | Manage conditional formats |
+| `add_chart(type, **opts)` / `remove_chart(id)` / `charts` | Manage embedded charts |
+| `write_text(path, text)` | Write arbitrary text under the allowed directories |
 | `value(ref)` | Read a cell value (cached value) |
 | `replace_ext(path, ext)` | Replace the file extension (e.g. `replace_ext("a.json", ".xlsx")` → `"a.xlsx"`) |
 
@@ -202,6 +214,59 @@ move_sheet "Report", 1
 - Renaming does not rewrite formula references or chart series that use the
   old sheet name; update those explicitly if needed.
 
+## Row and column operations
+
+```ruby
+insert_rows 5, 2
+delete_rows 10, 1
+insert_cols "C", 1
+delete_cols "D", 1
+
+hide_rows 3, 5
+hide_rows 3, hidden: false
+hide_cols "B", "D"
+```
+
+- `insert_*` inserts before the given row or column. `delete_*` removes the
+  given row or column. Positions are 1-based for rows and letters for columns.
+- Merges, row heights, column widths, freeze panes, tables, auto filters,
+  conditional formats, sparklines, pictures, and chart anchors are shifted.
+- Formulas and chart series references are **not** rewritten. If the workbook
+  contains formulas or charts, `insert_*` / `delete_*` require `force: true`
+  and print a warning. Use `force: true` only after checking the references.
+- Hidden flags round-trip through XLSX.
+
+## Tables, conditional formats, and charts
+
+```ruby
+add_table "A1:C10", name: "Sales", style: "TableStyleMedium2"
+remove_table "Sales"
+tables
+
+add_conditional_format "A1:A10", {
+  "type" => "cell", "criteria" => ">", "value" => "5",
+  "style" => {"fill" => {"type" => "pattern", "pattern" => 1, "color" => ["FFC7CE"]}}
+}
+remove_conditional_formats "A1:A10"
+conditional_formats
+
+add_chart "bar", anchor: "D2", cat: "A2:A5", val: "B2:B5",
+          title: "Sales", name: "2026"
+remove_chart "chart1"
+charts
+```
+
+- Table names are case-insensitive and default to `Table1`, `Table2`, and so
+  on. Table ranges cannot overlap.
+- Conditional format rules use the JSON `ConditionalRule` fields. Criteria
+  accepts Excel forms such as `">"` and aliases such as `greaterThan`.
+  Non-color-scale rules require a `style`.
+- Chart types are `col`, `bar`, `line`, `area`, `pie`, `doughnut`, `scatter`,
+  and `radar`. Series ranges without `!` are qualified with the current
+  sheet name. Chart IDs default to `chart1`, `chart2`, and so on.
+- `charts` and `tables` / `conditional_formats` describe the current sheet.
+- `write_text` writes a text file and is subject to `--allow-dir`.
+
 ## Inspecting sheets
 
 `sheet(name)` selects the current sheet. These functions report the current
@@ -247,8 +312,8 @@ Style-only cells are included in `rows` / `cols` but not in `cells`.
 | `cell(ref, compute: false)` | Hash with the cell state, or `nil` when the cell does not exist |
 | `range_values(range = nil, compute: false)` | Rectangular Array of cached values |
 | `merges` | Array of merged range strings |
-| `col_widths` | Array of `{"col"=>"A", "width"=>20.0}` |
-| `row_heights` | Array of `{"row"=>1, "height"=>30.0}` |
+| `col_widths` | Array of `{"col"=>"A", "width"=>20.0, "hidden"=>false}` |
+| `row_heights` | Array of `{"row"=>1, "height"=>30.0, "hidden"=>false}` |
 | `freeze_info` | `{"row"=>2, "col"=>0}` or `nil` |
 
 ```ruby
@@ -274,7 +339,8 @@ value; pass `compute: true` to `cell` or `range_values` to evaluate formulas
 first.
 
 `merges`, `col_widths`, and `row_heights` return only explicitly set layout
-information. `freeze_info` returns `nil` when no panes are frozen.
+information. Hidden rows and columns appear with `"hidden"=>true`.
+`freeze_info` returns `nil` when no panes are frozen.
 
 ## Reading the current sheet
 
@@ -562,7 +628,8 @@ macro.rb
   `range_values` / `current_json` / `current_csv` / `current_sheet_info` for
   in-memory reads.
 - Formulas are not evaluated automatically; use `compute: true` on output,
-  `cell`, or `range_values`. Renaming a sheet does not rewrite formula references.
+  `cell`, or `range_values`. Renaming sheets or inserting/deleting rows or
+  columns does not rewrite formula or chart series references.
 - `value(ref)` returns a scalar (string, number, boolean, or nil). Use
   `current_json` when structured cell data is needed.
 - A single `style` / `border` call can cover at most 100,000 cells.

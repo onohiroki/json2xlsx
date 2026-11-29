@@ -140,9 +140,21 @@ end
 | `freeze_panes(row:, col:)` | 固定ペインを設定する |
 | `set_range(anchor, rows, **opts)` | 2 次元配列を `anchor` から書き込む |
 | `append_rows(rows, **opts)` | 使用範囲の下に A 列から行を追加する |
+| `link(ref, target, tooltip: nil)` | ハイパーリンクを設定する |
+| `unlink(ref)` | ハイパーリンクを解除する |
+| `clear_range(range, mode:)` | 値・書式・両方をクリアする |
+| `unmerge(range)` | 交差する結合を解除する |
+| `copy_range(from, to)` | 値・数式・書式・リンクをコピーする |
+| `insert_rows(at, count)` / `delete_rows(at, count)` | 行を挿入・削除する |
+| `insert_cols(col, count)` / `delete_cols(col, count)` | 列を挿入・削除する |
+| `hide_rows(from, to, hidden:)` / `hide_cols(from, to, hidden:)` | 行・列を非表示／表示する |
 | `rename_sheet(old, new)` | シート名を変更する |
 | `delete_sheet(name)` | シートを削除する |
 | `move_sheet(name, index)` | シートを 1 始まりの位置へ移動する |
+| `add_table(range, **opts)` / `remove_table(name)` / `tables` | テーブルを管理する |
+| `add_conditional_format(range, rules)` / `remove_conditional_formats(range)` / `conditional_formats` | 条件付き書式を管理する |
+| `add_chart(type, **opts)` / `remove_chart(id)` / `charts` | グラフを管理する |
+| `write_text(path, text)` | 許可ディレクトリ内に任意テキストを書き出す |
 | `value(ref)` | セルの値（キャッシュ値）を読み取る |
 | `replace_ext(path, ext)` | ファイル名の拡張子を置き換える（例: `replace_ext("a.json", ".xlsx")` → `"a.xlsx"`） |
 
@@ -195,6 +207,58 @@ move_sheet "Report", 1
 - シート名の変更では数式参照やグラフの系列名に含まれる旧シート名は書き換えません．
   必要に応じて手動で更新してください．
 
+## 行・列操作
+
+```ruby
+insert_rows 5, 2
+delete_rows 10, 1
+insert_cols "C", 1
+delete_cols "D", 1
+
+hide_rows 3, 5
+hide_rows 3, hidden: false
+hide_cols "B", "D"
+```
+
+- `insert_*` は指定行・列の前に挿入し，`delete_*` は指定行・列を削除します．
+  行は 1 始まり，列は列記号で指定します．
+- 結合，行高，列幅，固定ペイン，テーブル，オートフィルタ，条件付き書式，
+  スパークライン，画像，グラフのアンカーはシフトします．
+- **数式とグラフ系列の参照は書き換えません**．数式またはグラフがある場合は
+  `insert_*` / `delete_*` に `force: true` が必要で，警告が出ます．
+- 非表示フラグは XLSX に保存され，読み込み時にも復元されます．
+
+## テーブル・条件付き書式・グラフ
+
+```ruby
+add_table "A1:C10", name: "Sales", style: "TableStyleMedium2"
+remove_table "Sales"
+tables
+
+add_conditional_format "A1:A10", {
+  "type" => "cell", "criteria" => ">", "value" => "5",
+  "style" => {"fill" => {"type" => "pattern", "pattern" => 1, "color" => ["FFC7CE"]}}
+}
+remove_conditional_formats "A1:A10"
+conditional_formats
+
+add_chart "bar", anchor: "D2", cat: "A2:A5", val: "B2:B5",
+          title: "Sales", name: "2026"
+remove_chart "chart1"
+charts
+```
+
+- テーブル名は大文字小文字を無視し，省略時は `Table1`, `Table2` ... になります．
+  テーブル範囲は重複できません．
+- 条件付き書式のルールは JSON の `ConditionalRule` フィールドを使います．
+  `criteria` は `">"` などの Excel 形式と `greaterThan` などの別名を受け付けます．
+  カラースケール以外のルールには `style` が必要です．
+- グラフの種類は `col` / `bar` / `line` / `area` / `pie` / `doughnut` /
+  `scatter` / `radar` です．シート名を含まない系列範囲にはカレントシート名を
+  自動付与します．ID 省略時は `chart1`, `chart2` ... になります．
+- `tables` / `conditional_formats` / `charts` はカレントシートの情報を返します．
+- `write_text` は `--allow-dir` の制約下でテキストファイルを書き出します．
+
 ## シートの確認
 
 `sheet(name)` でカレントシートを選択します．次の関数は選択状態を変更せずに確認できます．
@@ -238,8 +302,8 @@ puts sheet?("data")         # true
 | `cell(ref, compute: false)` | セル状態の Hash．セルが存在しなければ `nil` |
 | `range_values(range = nil, compute: false)` | キャッシュ値の二次元 Array |
 | `merges` | 結合範囲の Array |
-| `col_widths` | `{"col"=>"A", "width"=>20.0}` の Array |
-| `row_heights` | `{"row"=>1, "height"=>30.0}` の Array |
+| `col_widths` | `{"col"=>"A", "width"=>20.0, "hidden"=>false}` の Array |
+| `row_heights` | `{"row"=>1, "height"=>30.0, "hidden"=>false}` の Array |
 | `freeze_info` | `{"row"=>2, "col"=>0}` または `nil` |
 
 ```ruby
@@ -264,7 +328,8 @@ freeze_info     # {"row"=>2, "col"=>0}
 `cell` / `range_values` に `compute: true` を指定します．
 
 `merges` / `col_widths` / `row_heights` は明示的に設定されたレイアウトだけを
-返します．`freeze_info` は固定ペインがなければ `nil` です．
+返します．非表示の行・列は `"hidden"=>true` で現れます．
+`freeze_info` は固定ペインがなければ `nil` です．
 
 ## カレントシートの読み取り
 
@@ -544,7 +609,8 @@ macro.rb
 - `to_info` と従来の `rows` アクセサは未対応です．メモリ上で読む場合は
   `range_values` / `current_json` / `current_csv` / `current_sheet_info` を使います．
 - 数式は自動では評価されません．出力関数，`cell`，`range_values` の
-  `compute: true` で評価されます．シート名の変更では数式参照は書き換えられません．
+  `compute: true` で評価されます．シート名の変更や行・列の挿入・削除では
+  数式参照やグラフ系列の参照は書き換えられません．
 - `value(ref)` が返すセル値はスカラー（文字列・数値・真偽値・nil）です．
   構造化されたセルデータが必要なら `current_json` を使います．
 - 1 回の `style` / `border` で適用できる範囲は 100,000 セルまでです．
