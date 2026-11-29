@@ -116,6 +116,66 @@ def self.move_sheet(name, index)
   $j2x_sheet = current_sheet
 end
 
+def self.insert_rows(at, count = 1, force: false)
+  __j2x_apply(JSON.generate({
+    "op" => "insert_rows",
+    "sheet" => $j2x_sheet,
+    "at" => at.to_i,
+    "count" => count.to_i,
+    "force" => force
+  }))
+end
+
+def self.delete_rows(at, count = 1, force: false)
+  __j2x_apply(JSON.generate({
+    "op" => "delete_rows",
+    "sheet" => $j2x_sheet,
+    "at" => at.to_i,
+    "count" => count.to_i,
+    "force" => force
+  }))
+end
+
+def self.insert_cols(at, count = 1, force: false)
+  __j2x_apply(JSON.generate({
+    "op" => "insert_cols",
+    "sheet" => $j2x_sheet,
+    "at" => at.to_s,
+    "count" => count.to_i,
+    "force" => force
+  }))
+end
+
+def self.delete_cols(at, count = 1, force: false)
+  __j2x_apply(JSON.generate({
+    "op" => "delete_cols",
+    "sheet" => $j2x_sheet,
+    "at" => at.to_s,
+    "count" => count.to_i,
+    "force" => force
+  }))
+end
+
+def self.hide_rows(from, to = nil, hidden: true)
+  __j2x_apply(JSON.generate({
+    "op" => "hide_rows",
+    "sheet" => $j2x_sheet,
+    "from" => from.to_i,
+    "to" => (to || from).to_i,
+    "hidden" => hidden
+  }))
+end
+
+def self.hide_cols(from, to = nil, hidden: true)
+  __j2x_apply(JSON.generate({
+    "op" => "hide_cols",
+    "sheet" => $j2x_sheet,
+    "from" => from.to_s,
+    "to" => (to || from).to_s,
+    "hidden" => hidden
+  }))
+end
+
 def self.__j2x_sheet_state
   JSON.parse(__j2x_apply(JSON.generate({"op" => "sheet_state"})))
 end
@@ -211,6 +271,148 @@ def self.append_rows(values, **opts)
     "values" => values,
     "opts" => opts
   }))
+end
+
+def self.link(ref, target, tooltip: nil)
+  __j2x_apply(JSON.generate({
+    "op" => "link",
+    "sheet" => $j2x_sheet,
+    "ref" => ref.to_s,
+    "target" => target.to_s,
+    "tooltip" => tooltip && tooltip.to_s
+  }))
+end
+
+def self.unlink(ref)
+  __j2x_apply(JSON.generate({
+    "op" => "unlink",
+    "sheet" => $j2x_sheet,
+    "ref" => ref.to_s
+  }))
+end
+
+def self.write_text(path, text)
+  __j2x_apply(JSON.generate({
+    "op" => "write_text",
+    "path" => path.to_s,
+    "text" => text.to_s
+  }))
+end
+
+def self.clear_range(range, mode: :all)
+  __j2x_apply(JSON.generate({
+    "op" => "clear_range",
+    "sheet" => $j2x_sheet,
+    "range" => range.to_s,
+    "mode" => mode
+  }))
+end
+
+def self.unmerge(range)
+  __j2x_apply(JSON.generate({
+    "op" => "unmerge",
+    "sheet" => $j2x_sheet,
+    "range" => range.to_s
+  }))
+end
+
+def self.copy_range(from, to)
+  __j2x_apply(JSON.generate({
+    "op" => "copy_range",
+    "sheet" => $j2x_sheet,
+    "from" => from.to_s,
+    "to" => to.to_s
+  }))
+end
+
+def self.add_table(range, name: nil, style: "TableStyleMedium2",
+                  header_row: true, banded_rows: true, banded_columns: false,
+                  first_column: false, last_column: false)
+  __j2x_apply(JSON.generate({
+    "op" => "add_table",
+    "sheet" => $j2x_sheet,
+    "range" => range.to_s,
+    "name" => name && name.to_s,
+    "style" => style && style.to_s,
+    "header_row" => header_row,
+    "banded_rows" => banded_rows,
+    "banded_columns" => banded_columns,
+    "first_column" => first_column,
+    "last_column" => last_column
+  }))
+end
+
+def self.remove_table(name)
+  __j2x_apply(JSON.generate({
+    "op" => "remove_table",
+    "sheet" => $j2x_sheet,
+    "name" => name.to_s
+  }))
+end
+
+def self.tables
+  JSON.parse(__j2x_apply(JSON.generate({
+    "op" => "tables",
+    "sheet" => $j2x_sheet
+  })))
+end
+
+def self.add_conditional_format(range, rules)
+  rules = [rules] unless rules.is_a?(Array)
+  __j2x_apply(JSON.generate({
+    "op" => "add_conditional_format",
+    "sheet" => $j2x_sheet,
+    "range" => range.to_s,
+    "rules" => rules
+  }))
+end
+
+def self.remove_conditional_formats(range = nil)
+  __j2x_apply(JSON.generate({
+    "op" => "remove_conditional_formats",
+    "sheet" => $j2x_sheet,
+    "range" => range && range.to_s
+  }))
+end
+
+def self.conditional_formats
+  JSON.parse(__j2x_apply(JSON.generate({
+    "op" => "conditional_formats",
+    "sheet" => $j2x_sheet
+  })))
+end
+
+def self.add_chart(chart_type, anchor:, cat: nil, val: nil, series: nil,
+                   title: nil, name: nil, width: nil, height: nil, id: nil)
+  __j2x_apply(JSON.generate({
+    "op" => "add_chart",
+    "sheet" => $j2x_sheet,
+    "type" => chart_type.to_s,
+    "anchor" => anchor.to_s,
+    "cat" => cat && cat.to_s,
+    "val" => val && val.to_s,
+    "series" => series,
+    "title" => title && title.to_s,
+    "name" => name && name.to_s,
+    "width" => width,
+    "height" => height,
+    "id" => id && id.to_s
+  }))
+end
+
+def self.remove_chart(id)
+  __j2x_apply(JSON.generate({
+    "op" => "remove_chart",
+    "sheet" => $j2x_sheet,
+    "id" => id.to_s
+  }))
+end
+
+def self.charts
+  JSON.parse(__j2x_apply(JSON.generate({
+    "op" => "charts",
+    "sheet" => $j2x_sheet
+  })))
 end
 
 def self.formula(ref, expr, **opts)

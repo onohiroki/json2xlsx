@@ -198,6 +198,130 @@ type appendRowsOp struct {
 	Opts   styleOptions    `json:"opts"`
 }
 
+type linkOp struct {
+	opBase
+	Ref     string `json:"ref"`
+	Target  string `json:"target"`
+	Tooltip string `json:"tooltip"`
+}
+
+type unlinkOp struct {
+	opBase
+	Ref string `json:"ref"`
+}
+
+type writeTextOp struct {
+	opBase
+	Path string `json:"path"`
+	Text string `json:"text"`
+}
+
+type clearRangeOp struct {
+	opBase
+	Range string `json:"range"`
+	Mode  string `json:"mode"`
+}
+
+type unmergeOp struct {
+	opBase
+	Range string `json:"range"`
+}
+
+type copyRangeOp struct {
+	opBase
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+type insertRowsOp struct {
+	opBase
+	At    int  `json:"at"`
+	Count int  `json:"count"`
+	Force bool `json:"force"`
+}
+
+type deleteRowsOp struct {
+	opBase
+	At    int  `json:"at"`
+	Count int  `json:"count"`
+	Force bool `json:"force"`
+}
+
+type insertColsOp struct {
+	opBase
+	At    string `json:"at"`
+	Count int    `json:"count"`
+	Force bool   `json:"force"`
+}
+
+type deleteColsOp struct {
+	opBase
+	At    string `json:"at"`
+	Count int    `json:"count"`
+	Force bool   `json:"force"`
+}
+
+type hideRowsOp struct {
+	opBase
+	From   int  `json:"from"`
+	To     int  `json:"to"`
+	Hidden bool `json:"hidden"`
+}
+
+type hideColsOp struct {
+	opBase
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Hidden bool   `json:"hidden"`
+}
+
+type addTableOp struct {
+	opBase
+	Range         string `json:"range"`
+	Name          string `json:"name"`
+	Style         string `json:"style"`
+	HeaderRow     *bool  `json:"header_row"`
+	BandedRows    *bool  `json:"banded_rows"`
+	BandedColumns bool   `json:"banded_columns"`
+	FirstColumn   bool   `json:"first_column"`
+	LastColumn    bool   `json:"last_column"`
+}
+
+type removeTableOp struct {
+	opBase
+	Name string `json:"name"`
+}
+
+type addConditionalFormatOp struct {
+	opBase
+	Range string          `json:"range"`
+	Rules json.RawMessage `json:"rules"`
+}
+
+type removeConditionalFormatsOp struct {
+	opBase
+	Range string `json:"range"`
+}
+
+type addChartOp struct {
+	opBase
+	Type   string          `json:"type"`
+	Anchor string          `json:"anchor"`
+	Title  string          `json:"title"`
+	Name   string          `json:"name"`
+	Cat    string          `json:"cat"`
+	Val    string          `json:"val"`
+	Series json.RawMessage `json:"series"`
+	Width  float64         `json:"width"`
+	Height float64         `json:"height"`
+	ID     string          `json:"id"`
+}
+
+type removeChartOp struct {
+	opBase
+	ID string `json:"id"`
+}
+
 type renameSheetOp struct {
 	opBase
 	OldName string `json:"old_name"`
@@ -327,6 +451,132 @@ func (b *bridge) apply(_ context.Context, s *mrbvm.State, args []mrbvm.Value) (m
 		if err := b.moveSheet(op.Name, op.Index); err != nil {
 			return b.raise(s, err)
 		}
+	case "insert_rows":
+		var op insertRowsOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.insertRows(op.At, op.Count, op.Force); err != nil {
+			return b.raise(s, err)
+		}
+	case "delete_rows":
+		var op deleteRowsOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.deleteRows(op.At, op.Count, op.Force); err != nil {
+			return b.raise(s, err)
+		}
+	case "insert_cols":
+		var op insertColsOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.insertCols(op.At, op.Count, op.Force); err != nil {
+			return b.raise(s, err)
+		}
+	case "delete_cols":
+		var op deleteColsOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.deleteCols(op.At, op.Count, op.Force); err != nil {
+			return b.raise(s, err)
+		}
+	case "hide_rows":
+		var op hideRowsOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.hideRows(op.From, op.To, op.Hidden); err != nil {
+			return b.raise(s, err)
+		}
+	case "hide_cols":
+		var op hideColsOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.hideCols(op.From, op.To, op.Hidden); err != nil {
+			return b.raise(s, err)
+		}
+	case "add_table":
+		var op addTableOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.addTable(op); err != nil {
+			return b.raise(s, err)
+		}
+	case "remove_table":
+		var op removeTableOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.removeTable(op.Name); err != nil {
+			return b.raise(s, err)
+		}
+	case "tables":
+		var op sheetStateOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		value, err := b.tablesJSON()
+		if err != nil {
+			return b.raise(s, err)
+		}
+		return mrbvm.StringValue(value), nil
+	case "add_conditional_format":
+		var op addConditionalFormatOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.addConditionalFormat(op); err != nil {
+			return b.raise(s, err)
+		}
+	case "remove_conditional_formats":
+		var op removeConditionalFormatsOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.removeConditionalFormats(op.Range); err != nil {
+			return b.raise(s, err)
+		}
+	case "conditional_formats":
+		var op sheetStateOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		value, err := b.conditionalFormatsJSON()
+		if err != nil {
+			return b.raise(s, err)
+		}
+		return mrbvm.StringValue(value), nil
+	case "add_chart":
+		var op addChartOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.addChart(op); err != nil {
+			return b.raise(s, err)
+		}
+	case "remove_chart":
+		var op removeChartOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.removeChart(op.ID); err != nil {
+			return b.raise(s, err)
+		}
+	case "charts":
+		var op sheetStateOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		value, err := b.chartsJSON()
+		if err != nil {
+			return b.raise(s, err)
+		}
+		return mrbvm.StringValue(value), nil
 	case "set":
 		var op setOp
 		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
@@ -349,6 +599,54 @@ func (b *bridge) apply(_ context.Context, s *mrbvm.State, args []mrbvm.Value) (m
 			return b.raise(s, err)
 		}
 		if err := b.appendRows(op); err != nil {
+			return b.raise(s, err)
+		}
+	case "link":
+		var op linkOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.link(op); err != nil {
+			return b.raise(s, err)
+		}
+	case "unlink":
+		var op unlinkOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.unlink(op.Ref); err != nil {
+			return b.raise(s, err)
+		}
+	case "write_text":
+		var op writeTextOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.writeText(op.Path, op.Text); err != nil {
+			return b.raise(s, err)
+		}
+	case "clear_range":
+		var op clearRangeOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.clearRange(op); err != nil {
+			return b.raise(s, err)
+		}
+	case "unmerge":
+		var op unmergeOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.unmerge(op.Range); err != nil {
+			return b.raise(s, err)
+		}
+	case "copy_range":
+		var op copyRangeOp
+		if err := decodeJSONStrict([]byte(raw), &op); err != nil {
+			return b.raise(s, err)
+		}
+		if err := b.copyRange(op); err != nil {
 			return b.raise(s, err)
 		}
 	case "formula":
