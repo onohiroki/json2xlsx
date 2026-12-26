@@ -1049,3 +1049,82 @@ to_xlsx %q
 		t.Fatalf("expected output: %v", err)
 	}
 }
+
+func TestCLI_Schema_List(t *testing.T) {
+	stdout, stderr, code := runCLI(t, "schema")
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	if stderr != "" {
+		t.Fatalf("unexpected stderr: %s", stderr)
+	}
+	for _, want := range []string{"sheetjs", "table", "workbook"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("schema list missing %q, got: %s", want, stdout)
+		}
+	}
+}
+
+func TestCLI_Schema_SheetJS(t *testing.T) {
+	for _, name := range []string{"sheetjs", "workbook"} {
+		t.Run(name, func(t *testing.T) {
+			stdout, stderr, code := runCLI(t, "schema", name)
+			if code != 0 {
+				t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+			}
+			if stderr != "" {
+				t.Fatalf("unexpected stderr: %s", stderr)
+			}
+			var got map[string]any
+			if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+				t.Fatalf("stdout is not valid JSON: %v", err)
+			}
+			if got["$id"] != "https://github.com/anomalyco/json2xlsx/schema" {
+				t.Errorf("$id = %v", got["$id"])
+			}
+			if got["title"] != "Json2XLSX JSON Schema" {
+				t.Errorf("title = %v", got["title"])
+			}
+		})
+	}
+}
+
+func TestCLI_Schema_Table(t *testing.T) {
+	stdout, stderr, code := runCLI(t, "schema", "table")
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	if stderr != "" {
+		t.Fatalf("unexpected stderr: %s", stderr)
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("stdout is not valid JSON: %v", err)
+	}
+	if got["$id"] != "https://github.com/onohiroki/json2xlsx/table.schema.json" {
+		t.Errorf("$id = %v", got["$id"])
+	}
+	if got["title"] != "json2xlsx table JSON" {
+		t.Errorf("title = %v", got["title"])
+	}
+}
+
+func TestCLI_Schema_Unknown(t *testing.T) {
+	stdout, stderr, code := runCLI(t, "schema", "nope")
+	if code != 2 {
+		t.Fatalf("exit code = %d, want 2 (stdout: %s stderr: %s)", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "unknown schema") {
+		t.Errorf("stderr = %q, want unknown schema error", stderr)
+	}
+}
+
+func TestCLI_Help_IncludesSchema(t *testing.T) {
+	_, stderr, code := runCLI(t, "--help")
+	if code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	if !strings.Contains(stderr, "schema") {
+		t.Errorf("help should mention schema, got: %s", stderr)
+	}
+}

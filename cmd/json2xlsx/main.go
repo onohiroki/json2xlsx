@@ -14,6 +14,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	assets "github.com/onohiroki/json2xlsx"
 	"github.com/onohiroki/json2xlsx/internal/json2xlsx"
 	"github.com/onohiroki/json2xlsx/internal/macro"
 	"github.com/onohiroki/json2xlsx/internal/mcpserver"
@@ -76,6 +77,7 @@ Usage:
   json2xlsx functions [--search X] [--category C] [--json]
   json2xlsx macro  <macro.rb|macro.mrb> [--allow-dir DIR]... [--max-time DURATION] [--max-instructions N]
   json2xlsx mcp      [--allow-dir DIR]... [--create-allow-dir] [--max-input-bytes N] [--max-output-bytes N]
+  json2xlsx schema   [sheetjs|workbook|table]
   json2xlsx         [-i input.json] [-o output.xlsx] [--autofit]
 
 オプション:
@@ -122,6 +124,7 @@ macro は mruby で書かれたマクロ (.rb) またはバイトコード (.mrb
 マクロの puts は stderr，変換結果はパス省略時に stdout へ出力される．実行時間と命令数には上限がある．
 macro の --allow-dir は指定時にカレントディレクトリを含まない．cwd も許可するには --allow-dir . を追加する．
 --range は A1:F20 または単一セル A1 のみを受け付ける．範囲外はエラーになる．
+schema は入力 JSON の JSON Schema を stdout に出力する．引数省略時は利用可能なスキーマ名を一覧表示する．
 サブコマンドを省略した場合は to-xlsx として動作する．`)
 }
 
@@ -139,6 +142,7 @@ Usage:
   json2xlsx functions [--search X] [--category C] [--json]
   json2xlsx macro  <macro.rb|macro.mrb> [--allow-dir DIR]... [--max-time DURATION] [--max-instructions N]
   json2xlsx mcp      [--allow-dir DIR]... [--create-allow-dir] [--max-input-bytes N] [--max-output-bytes N]
+  json2xlsx schema   [sheetjs|workbook|table]
   json2xlsx         [-i input.json] [-o output.xlsx] [--autofit]
 
 Options:
@@ -172,6 +176,7 @@ Options:
   --max-output-bytes   mcp output size limit (default: 134217728)
 
 Long options use --name, short options use -i / -o.
+schema prints the JSON Schema for an input format to stdout. With no argument it lists available schema names.
 When subcommand is omitted, defaults to to-xlsx.
 to-md / to-html / to-xlsx auto-detects XLSX vs JSON using magic bytes (PK\x03\x04).
 Without --data-json, JSON input must be SheetJS Cell Object format.
@@ -197,7 +202,7 @@ func main() {
 	sub := "to-xlsx"
 	if len(args) > 0 {
 		switch args[0] {
-		case "to-json", "to-xlsx", "to-md", "to-html", "to-csv", "info", "eval", "functions", "macro", "mcp":
+		case "to-json", "to-xlsx", "to-md", "to-html", "to-csv", "info", "eval", "functions", "macro", "mcp", "schema":
 			sub = args[0]
 			args = args[1:]
 		case "-h", "--help", "help":
@@ -231,6 +236,8 @@ func main() {
 		runMacro(args)
 	case "mcp":
 		runMCP(args)
+	case "schema":
+		runSchema(args)
 	default:
 		usage()
 		os.Exit(2)
@@ -924,4 +931,48 @@ func openOutput(path string) (io.Writer, func(), error) {
 		return nil, nil, err
 	}
 	return f, func() { f.Close() }, nil
+}
+
+func runSchema(args []string) {
+	if len(args) > 1 {
+		fmt.Fprintln(os.Stderr, "Error: schema takes at most one argument")
+		fmt.Fprintln(os.Stderr, "Usage: json2xlsx schema [sheetjs|workbook|table]")
+		os.Exit(2)
+	}
+
+	name := ""
+	if len(args) == 1 {
+		name = args[0]
+	}
+
+	switch name {
+	case "", "-h", "--help", "help", "list":
+		fmt.Fprintln(os.Stdout, "sheetjs")
+		fmt.Fprintln(os.Stdout, "table")
+		fmt.Fprintln(os.Stdout)
+		fmt.Fprintln(os.Stdout, "Aliases:")
+		fmt.Fprintln(os.Stdout, "  workbook -> sheetjs")
+		return
+	}
+
+	var file string
+	switch name {
+	case "sheetjs", "workbook":
+		file = "schemas/json2xlsx.schema.json"
+	case "table":
+		file = "schemas/table.schema.json"
+	default:
+		fmt.Fprintf(os.Stderr, "Error: unknown schema %q (available: sheetjs, table)\n", name)
+		os.Exit(2)
+	}
+
+	b, err := assets.FS.ReadFile(file)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if _, err := os.Stdout.Write(b); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 }
