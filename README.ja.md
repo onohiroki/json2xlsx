@@ -65,7 +65,7 @@ go build -o json2xlsx ./cmd/json2xlsx
 
 ## 使い方
 
-`json2xlsx` は単一バイナリの CLI で，XLSX と JSON を相互変換します．サブコマンドは `to-json` (XLSX → JSON)，`to-xlsx` (JSON → XLSX)，`to-md` (JSON / XLSX → Markdown テーブル)，`to-html` (JSON / XLSX → HTML `<table>`)，`to-csv` (JSON / XLSX → CSV)，`info` (入力のサマリ)，`eval` (数式の単体評価)，`functions` (対応関数一覧)，`macro` (mruby マクロの実行)，`mcp` (ローカル stdio MCP サーバ) の 10 種類で，**サブコマンドを省略した場合は `to-xlsx` として動作**します．
+`json2xlsx` は単一バイナリの CLI で，XLSX と JSON を相互変換します．サブコマンドは `to-json` (XLSX → JSON)，`to-xlsx` (JSON → XLSX)，`to-md` (JSON / XLSX → Markdown テーブル)，`to-html` (JSON / XLSX → HTML `<table>`)，`to-csv` (JSON / XLSX → CSV)，`info` (入力のサマリ)，`eval` (数式の単体評価)，`functions` (対応関数一覧)，`macro` (mruby マクロの実行)，`mcp` (ローカル stdio MCP サーバ)，`schema` (入力 JSON スキーマの表示) の 11 種類で，**サブコマンドを省略した場合は `to-xlsx` として動作**します．
 
 ### `to-json` — XLSX → JSON
 
@@ -413,6 +413,22 @@ json2xlsx functions --json
 - `--search X`: 関数名の部分一致（大文字小文字無視）．
 - `--category C`: カテゴリの完全一致 (`math`, `logical`, `statistical`, `conditional`, `lookup`, `text`, `date`, `info`, `trig`)．
 - `--json`: `[{"name": "SUM", "category": "math"}, ...]` を出力する．
+
+### `schema` — 入力 JSON スキーマの表示
+
+入力形式の JSON Schema を stdout に出力します．引数を省略すると利用可能なスキーマ名を一覧表示します．
+
+```bash
+json2xlsx schema
+json2xlsx schema sheetjs
+json2xlsx schema workbook   # sheetjs の別名
+json2xlsx schema table
+```
+
+- `sheetjs` / `workbook`: SheetJS 形式の Workbook JSON のスキーマ（`schemas/json2xlsx.schema.json`）．
+- `table`: 高レベルな table JSON のスキーマ（`schemas/table.schema.json`）．
+
+同じスキーマは MCP の resource（`json2xlsx://schema`，`json2xlsx://schema/table`）としても公開されています．
 
 ### `mcp` — ローカル stdio MCP サーバ
 

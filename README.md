@@ -65,7 +65,7 @@ go build -o json2xlsx ./cmd/json2xlsx
 
 ## Usage
 
-`json2xlsx` is a single-binary CLI that converts between XLSX and JSON. Subcommands are `to-json` (XLSX → JSON), `to-xlsx` (JSON → XLSX), `to-md` (JSON / XLSX → Markdown table), `to-html` (JSON / XLSX → HTML `<table>`), `to-csv` (JSON / XLSX → CSV), `info` (summarize the input), `eval` (evaluate a single formula), `functions` (list supported functions), `macro` (run an mruby macro), and `mcp` (local stdio MCP server). If the subcommand is omitted, it behaves as `to-xlsx` by default.
+`json2xlsx` is a single-binary CLI that converts between XLSX and JSON. Subcommands are `to-json` (XLSX → JSON), `to-xlsx` (JSON → XLSX), `to-md` (JSON / XLSX → Markdown table), `to-html` (JSON / XLSX → HTML `<table>`), `to-csv` (JSON / XLSX → CSV), `info` (summarize the input), `eval` (evaluate a single formula), `functions` (list supported functions), `macro` (run an mruby macro), `mcp` (local stdio MCP server), and `schema` (print input JSON schemas). If the subcommand is omitted, it behaves as `to-xlsx` by default.
 
 ### `to-json` — XLSX → JSON
 
@@ -411,6 +411,22 @@ json2xlsx functions --json
 - `--search X`: filter by name substring (case-insensitive).
 - `--category C`: filter by exact category (`math`, `logical`, `statistical`, `conditional`, `lookup`, `text`, `date`, `info`, `trig`).
 - `--json`: emit `[{"name": "SUM", "category": "math"}, ...]`.
+
+### `schema` — print input JSON schemas
+
+Print the JSON Schema for an input format to stdout. With no argument it lists available schema names.
+
+```bash
+json2xlsx schema
+json2xlsx schema sheetjs
+json2xlsx schema workbook   # alias of sheetjs
+json2xlsx schema table
+```
+
+- `sheetjs` / `workbook`: Schema for the SheetJS-style workbook JSON (`schemas/json2xlsx.schema.json`).
+- `table`: Schema for the high-level table JSON (`schemas/table.schema.json`).
+
+The same schemas are also exposed as MCP resources (`json2xlsx://schema`, `json2xlsx://schema/table`).
 
 ### `mcp` — local stdio MCP server
 
