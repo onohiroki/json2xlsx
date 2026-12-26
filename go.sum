@@ -22,10 +22,10 @@ github.com/modelcontextprotocol/go-sdk v1.8.0 h1:KIvahhYqwtbeniWVPs3TcXEA7b8jEtw
 github.com/modelcontextprotocol/go-sdk v1.8.0/go.mod h1:dL7u98E/zjJTGzEq+j30jQ8K2k1mb6LeAH4inEcSGts=
 github.com/mohae/deepcopy v0.0.0-20170929034955-c48cc78d4826 h1:RWengNIwukTxcDr9M+97sNutRR1RKhG96O6jWumTTnw=
 github.com/mohae/deepcopy v0.0.0-20170929034955-c48cc78d4826/go.mod h1:TaXosZuwdSHYgviHp1DAtfrULt5eUgsSMsZf+YrPgl8=
-github.com/onohiroki/go-mrbc v0.1.1 h1:dHTuwcyd6XHdI2eJ9Co+QXb3uCEuq8n9bBm8LnuPGiE=
-github.com/onohiroki/go-mrbc v0.1.1/go.mod h1:jHz+QIsu7byWf77avDuA9DbZvHsflRgRxlgM87SY7pA=
-github.com/onohiroki/go-mrbvm v0.1.2 h1:84QYFaEcov8h+ibvk++S54U2YN+JVXyQweYusZsVtxU=
-github.com/onohiroki/go-mrbvm v0.1.2/go.mod h1:udG+09VuR+mA6BIiQ7aKKueWFoQ03d374k51LT4YRtM=
+github.com/onohiroki/go-mrbc v0.3.5 h1:onmE7jl/0zoU0t+0yb7TSks0N32tMdBO99PeGv/Ep1c=
+github.com/onohiroki/go-mrbc v0.3.5/go.mod h1:jq4YuYaTQcra6SjfZD+kU3PtdJoZe+cZkUUOEj9Ev1Q=
+github.com/onohiroki/go-mrbvm v0.3.6 h1:UYXUg6mXkSUbsXSAUthCY4IfI1jyY5Be/Z4q4E2AiJ4=
+github.com/onohiroki/go-mrbvm v0.3.6/go.mod h1:T68bpC8+mZkW2xS0SbinJzFlC41KPNzfltbGoNGdBIc=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/richardlehane/mscfb v1.0.4 h1:WULscsljNPConisD5hR0+OyZjwK46Pfyr6mPu5ZawpM=
